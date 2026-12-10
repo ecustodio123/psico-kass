@@ -1,0 +1,29 @@
+:root {
+  --plum: #48243f;
+  --plum-deep: #382033;
+  --plum-text: #724b70;
+  --lavender: #a68ab5;
+  --lilac: #ede4f1;
+  --lilac-wash: #f5edf6;
+  --ivory: #faf7f3;
+  --paper: #fffdfa;
+  --white: #fff;
+  --ink: #302830;
+  --muted: #665861;
+  --line: #e4d9e0;
+  --line-control: #9b8395;
+  --on-dark: #f1e0ee;
+  --error: #842b44;
+  --error-bg: #faeaf0;
+  --success: #315644;
+  --success-bg: #e6f0e9;
+  --shadow: 0 12px 32px #48243f12;
+  --overlay: #30283083;
+  --font-display: 'Lora Variable', Georgia, serif;
+  --font-body: 'DM Sans Variable', system-ui, sans-serif;
+  --content-width: 75rem;
+  --gutter: clamp(1.125rem, 4.5vw, 3.25rem);
+  --section-gap: clamp(4.5rem, 8vw, 7.75rem);
+  --column-gap: clamp(2.5rem, 7vw, 7rem);
+  --radius: 1.125rem;
+}
