@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
-import { ArrowLeft, ArrowRight, CalendarDays, Check, Clock3, Info, LockKeyhole, Monitor } from 'lucide-react'
+import { ArrowLeft, ArrowRight, CalendarDays, Check, Clock3, Info, Monitor, ShieldCheck } from 'lucide-react'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
-import { Badge, Button, Card, Container, Dialog, EmptyState, ErrorState, LoadingState, Portrait } from '../components/ui'
+import { Button, Card, Container, Dialog, EmptyState, ErrorState, LoadingState, Portrait } from '../components/ui'
 import type { CommercialBooking, CommercialService, Professional } from '../../shared/commercial'
 import { site } from '../config/site'
 import { Calendar } from './Calendar'
@@ -15,8 +15,9 @@ import { commercial } from './commercial-api'
 
 const { professional } = site
 const roots = { selection: '/reservar', contact: '/reservar?paso=datos', payment: '/reservar/pago', confirmation: '/reservar/confirmacion' }
-const stepLabels = ['Fecha y horario', 'Datos de contacto', 'Pago', 'Confirmación']
+const stepLabels = ['Horario', 'Datos', 'Pago', 'Confirmación']
 const slotsLabel = { available: '', occupied: 'Ocupado', blocked: 'Bloqueado', elapsed: 'Fuera de plazo' }
+const examples = { name: 'Alex Ejemplo', email: 'alex@example.test', phone: '900000000' }
 
 function BookingStepper({ step }: { step: number }) {
   return <ol className="stepper" aria-label="Progreso de la reserva">
@@ -44,7 +45,7 @@ function Summary({ service, professional: professionalRecord, day, time, booking
         <li><Clock3 size={17} aria-hidden="true" />{start ? `${start} (Perú) · ` : ''}{booking?.duration ?? service?.duration} minutos</li>
         <li><Monitor size={17} aria-hidden="true" />{booking?.modality ?? service?.modality}</li>
       </ul>
-      <div className="summary-price"><div><small>Costo por sesión</small><strong>{priceLabel(amount / 100)}</strong></div></div>
+      <div className="summary-price"><small>Por sesión</small><strong>{priceLabel(amount / 100)}</strong></div>
     </> : <p>Selecciona un servicio para ver los detalles.</p>}
   </aside>
 }
@@ -59,7 +60,7 @@ function FormField({ field, label, type = 'text', contact, error, onUpdate }: {
   field: 'name' | 'email' | 'phone'; label: string; type?: string; contact: Contact; error?: string; onUpdate: (values: Partial<Contact>) => void
 }) {
   return <div className="form-field"><label htmlFor={field}>{label}</label>
-    <input id={field} type={type} value={contact[field]} maxLength={field === 'phone' ? 25 : 120} autoComplete="off" required
+    <input id={field} type={type} value={contact[field]} placeholder={examples[field]} maxLength={field === 'phone' ? 25 : 120} autoComplete="off" required
       aria-invalid={Boolean(error)} aria-describedby={error ? `${field}-error` : undefined} onChange={event => onUpdate({ [field]: event.target.value })} />
     {error && <span className="field-error" id={`${field}-error`}>{error}</span>}
   </div>
@@ -79,9 +80,9 @@ function ContactForm({ contact, onUpdate, onContinue, onBack, busy }: { contact:
     else onContinue()
   }
 
-  return <Card><form noValidate onSubmit={submit} autoComplete="off">
+  return <Card className="booking-contact"><form noValidate onSubmit={submit} autoComplete="off">
     <h2>Datos de la persona adulta</h2>
-    <p className="demo-notice"><Info size={19} aria-hidden="true" />Esta es una demostración. Utiliza datos ficticios y evita introducir información personal o clínica real.</p>
+    <p className="booking-help">Lo que escribas aquí se conserva solo en esta pestaña.</p>
     <div className="fields">
       <FormField field="name" label="Nombre completo" contact={contact} error={errors.name} onUpdate={onUpdate} />
       <FormField field="email" type="email" label="Correo electrónico" contact={contact} error={errors.email} onUpdate={onUpdate} />
@@ -93,7 +94,7 @@ function ContactForm({ contact, onUpdate, onContinue, onBack, busy }: { contact:
       {contact.audience === 'guardian' && <p className="muted">Completa únicamente los datos ficticios de la persona adulta responsable.</p>}
       {errors.audience && <span id="audience-error" className="field-error">{errors.audience}</span>}
     </fieldset>
-    <label className="consent"><input id="accepted" type="checkbox" checked={contact.accepted} aria-describedby={errors.accepted ? 'accepted-error' : undefined} onChange={event => onUpdate({ accepted: event.target.checked })} />Acepto los terminos y condiciones.</label>
+    <label className="consent"><input id="accepted" type="checkbox" checked={contact.accepted} aria-describedby={errors.accepted ? 'accepted-error' : undefined} onChange={event => onUpdate({ accepted: event.target.checked })} />Acepto continuar con datos ficticios.</label>
     {errors.accepted && <span id="accepted-error" className="field-error">{errors.accepted}</span>}
     <div className="form-actions"><Button variant="quiet" disabled={busy} onClick={onBack}><ArrowLeft size={17} aria-hidden="true" />Volver</Button><Button type="submit" disabled={busy}>{busy ? 'Reservando horario…' : 'Revisar y continuar'} <ArrowRight size={17} aria-hidden="true" /></Button></div>
   </form></Card>
@@ -106,8 +107,9 @@ function HoldStatus({ booking, remaining, recovered }: {
     const mm = String(Math.floor(remaining / 60)).padStart(2, '0')
     const ss = String(remaining % 60).padStart(2, '0')
     return <div className="hold-status">
-      <p role="status">{recovered ? 'Recuperamos tu reserva temporal.' : 'Reserva temporal activa.'}</p>
-      <p>{remaining > 0 ? <>Tiempo restante <strong>{mm}:{ss}</strong></> : 'Verificando el vencimiento con la agenda…'}</p>
+      <Clock3 size={19} aria-hidden="true" />
+      <div><p role="status">{recovered ? 'Recuperamos tu reserva temporal.' : 'Tu horario está reservado.'}</p>
+        <p>{remaining > 0 ? <>Tiempo restante <strong>{mm}:{ss}</strong></> : 'Comprobando si tu horario sigue reservado…'}</p></div>
     </div>
   }
   if (booking.status === 'expired') return <ErrorState>La reserva temporal venció. {booking.financialBlocked
@@ -115,7 +117,7 @@ function HoldStatus({ booking, remaining, recovered }: {
     : 'El horario volvió a estar disponible si nadie lo tomó.'}</ErrorState>
   if (booking.status === 'paid_pending_resolution') return <p className="hold-status" role="status">{['requested','pending'].includes(booking.refundStatus ?? '')
     ? 'Devolución simulada pendiente de verificación.'
-    : 'Pago confirmado pendiente de resolución. El presentador puede gestionar un nuevo horario o una devolución.'}</p>
+    : 'El pago se confirmó después del vencimiento. El equipo debe gestionar otro horario o una devolución.'}</p>
   if (booking.status === 'refunded') return <p className="hold-status" role="status">Devolución simulada completada.</p>
   if (booking.status === 'confirmed') return null
   if (booking.status === 'cancelled') return <p className="hold-status" role="status">Reserva temporal cancelada.</p>
@@ -125,13 +127,13 @@ function HoldStatus({ booking, remaining, recovered }: {
 function Checkout({ booking, remaining, recovered, onBack, onUpdate }: {
   booking: CommercialBooking; remaining: number; recovered: boolean; onBack: () => void; onUpdate: (id: string) => Promise<void>
 }) {
-  return <div className="booking-grid">
+  return <div className="booking-grid checkout-grid">
     <div className="booking-payment">
       <HoldStatus booking={booking} remaining={remaining} recovered={recovered} />
-      <p className="demo-notice"><LockKeyhole size={18} aria-hidden="true" />Entorno de demostración — No se realizan cobros reales.</p>
       {(booking.status === 'held' && (remaining > 0 || booking.financialBlocked)
         || booking.status === 'expired' && booking.financialBlocked) &&
         <HostedCheckout key={booking.id} id={booking.id} onUpdate={onUpdate} />}
+      <p className="booking-help payment-note"><ShieldCheck size={17} aria-hidden="true" />El pago simulado se verifica antes de confirmar la cita.</p>
       <div className="form-actions"><Button variant="quiet" onClick={onBack}><ArrowLeft size={16} aria-hidden="true" />Volver</Button></div>
     </div>
     <Summary booking={booking} />
@@ -140,9 +142,10 @@ function Checkout({ booking, remaining, recovered, onBack, onUpdate }: {
 
 export default function Booking() {
   const location = useLocation()
+  const staff = location.pathname === '/reservar/equipo'
   const confirmation = location.pathname === roots.confirmation
   const requestedId = confirmation ? new URLSearchParams(location.search).get('reserva') : null
-  const agenda = useCommercialBooking(requestedId)
+  const agenda = useCommercialBooking(requestedId, staff)
   const [serviceId, setServiceId] = useState('')
   const [selection, setSelection] = useState({ date: '', time: '' })
   const [contactDraft, setContactDraft] = useState(emptyContact)
@@ -154,10 +157,10 @@ export default function Booking() {
   const confirmationLink = booking ? `${roots.confirmation}?reserva=${booking.id}` : roots.confirmation
   const paymentVisible = booking && (['held','paid_pending_resolution','refunded'].includes(booking.status)
     || booking.status === 'expired' && booking.financialBlocked)
-  const exit = async () => {
+  const exit = async (path: string) => {
     try {
       await commercial.logout()
-      window.location.assign(roots.selection)
+      window.location.assign(path)
     } catch {
       agenda.setError('No pudimos cerrar esta sesión.')
     }
@@ -172,12 +175,16 @@ export default function Booking() {
   const validSelection = daySlots.some(slot => slot.time === selection.time && slot.status === 'available')
 
   useEffect(() => {
+    if (booking?.status === 'confirmed' || !agenda.role) setContactDraft(emptyContact)
+  }, [booking?.status, agenda.role])
+
+  useEffect(() => {
     if (loading || restored || !catalog) return
     setRestored(true)
     if (!confirmation && recovered && booking?.status === 'held') navigate(roots.payment, { replace: true })
   }, [loading, restored, catalog, confirmation, recovered, booking?.status, navigate])
 
-  if (catalog && !loading && !agenda.needsInvite) {
+  if (!staff && catalog && !loading) {
     if (payment && booking?.status === 'confirmed') return <Navigate to={confirmationLink} replace />
     if ((confirmation && booking?.status !== 'confirmed') || (payment && !paymentVisible) || (contact && !selection.time)) {
       return <Navigate to={roots.selection} replace />
@@ -214,25 +221,30 @@ export default function Booking() {
   }
 
   const step = confirmation ? 3 : payment ? 2 : contact ? 1 : 0
-  const titles = ['Agenda tu sesión', 'Completa tus datos de prueba', 'Revisa tu cita', 'Tu cita está confirmada']
+  const titles = ['Agenda tu sesión', 'Completa tus datos', 'Revisa y paga tu cita', 'Tu cita está confirmada']
   let view: ReactNode
 
   if (loading) {
     view = <LoadingState>Cargando la agenda…</LoadingState>
-  } else if (agenda.needsInvite) {
-    view = <InvitationForm onRedeem={() => agenda.load()} />
+  } else if (staff) {
+    if (agenda.role === 'presenter') view = <PresenterPanel />
+    else if (agenda.needsInvite) view = <InvitationForm onRedeem={() => agenda.load()} />
+    else view = <Button onClick={() => void agenda.load()}>Volver a intentar</Button>
   } else if (agenda.role === 'presenter') {
-    view = <PresenterPanel />
+    view = <Card><p>Hay una sesión abierta en este navegador.</p>
+      <div className="form-actions"><Button onClick={() => void exit(roots.selection)}>Abrir la agenda pública</Button></div></Card>
   } else if (!catalog) {
     view = <Button onClick={() => void agenda.load()}>Volver a cargar la agenda</Button>
   } else if (payment && booking) {
     view = <Checkout booking={booking} remaining={agenda.remaining} recovered={recovered} onBack={backFromPayment} onUpdate={agenda.refreshBooking} />
   } else if (confirmation && booking) {
     view = <div className="booking-grid">
-      <Card><h2>Confirmación de demostración</h2>
-        <p>Tu reserva quedó registrada para el horario indicado.</p>
-        <p className="confirmation-reference"><strong>Referencia de confirmación</strong><br /><code>{booking.confirmationReference}</code></p>
-        <div className="form-actions"><Button variant="quiet" onClick={() => navigate(roots.selection)}>Volver a la agenda</Button></div>
+      <Card className="booking-confirmation"><span className="confirmed-icon"><Check size={25} aria-hidden="true" /></span>
+        <h2>Reserva completada</h2>
+        <p>La cita quedó registrada para la fecha y hora indicadas.</p>
+        {booking.confirmationReference && <p className="confirmation-reference"><small>Código de reserva</small>
+          <strong>{booking.confirmationReference.slice(0, 8).toUpperCase()}</strong></p>}
+        <div className="form-actions"><Button variant="outline" onClick={() => navigate(roots.selection)}>Volver a la agenda</Button></div>
       </Card>
       <Summary booking={booking} />
     </div>
@@ -261,7 +273,7 @@ export default function Booking() {
             <Calendar key={service.id} today={availability.today} end={availability.end} selected={selection.date} canSelect={canSelect}
               onSelect={date => { if (date !== selection.date) setSelection({ date, time: '' }) }} />
             <section className="times" aria-label="Horarios">
-              <h3>Horarios</h3>
+              <h3>Horarios disponibles</h3>
               {!selection.date && <EmptyState><CalendarDays size={23} aria-hidden="true" />Elige una fecha para consultar los horarios.</EmptyState>}
               {selection.date && <><p className="selected-date" aria-live="polite">{dateLabel(selection.date)}</p>
                 {daySlots.length ? <div className="time-grid">{daySlots.map(slot => <TimeSlot key={slot.time} slot={slot}
@@ -282,12 +294,13 @@ export default function Booking() {
   }
 
   return <main id="contenido" className="booking-page"><Container>
-    <div className="booking-heading"><Badge>Reserva de demostración</Badge><h1>{agenda.role === 'presenter' ? 'Herramientas del presentador' : agenda.needsInvite ? 'Agenda de demostración' : titles[step]}</h1><p>Explora el flujo de reserva. Las citas y los pagos son simulados.</p></div>
-    {agenda.role === 'buyer' && !agenda.needsInvite && <BookingStepper step={step} />}
-    {agenda.role && <div className="session-actions"><Button variant="quiet" onClick={() => void exit()}>Cerrar sesión</Button></div>}
+    <div className="booking-heading"><h1>{staff ? 'Acceso del equipo' : titles[step]}</h1>
+      {!staff && <p className="booking-disclaimer"><Info size={16} aria-hidden="true" />Demostración. Usa datos ficticios. No se realizarán cobros.</p>}</div>
+    {!staff && agenda.role === 'buyer' && <BookingStepper step={step} />}
+    {staff && agenda.role === 'presenter' && <div className="session-actions"><Button variant="quiet" onClick={() => void exit('/reservar/equipo')}>Cerrar sesión</Button></div>}
     {agenda.error && <ErrorState>{agenda.error}</ErrorState>}
     {view}
-    {catalog && !agenda.needsInvite && !confirmation && (booking?.status === 'held' || contact || selection.date) && <Button className="cancel-button" variant="quiet"
+    {!staff && catalog && !confirmation && (booking?.status === 'held' || contact || selection.date) && <Button className="cancel-button" variant="quiet"
       disabled={agenda.busy || (booking?.status === 'held' && booking.financialBlocked)} onClick={() => setCancel(true)}>{booking?.status === 'held' ? 'Cancelar reserva temporal' : 'Cancelar demostración'}</Button>}
     {cancel && <Dialog title={booking?.status === 'held' ? '¿Cancelar la reserva temporal?' : '¿Cancelar la demostración?'} onClose={() => {
       if (!agenda.busy) setCancel(false)

@@ -14,6 +14,7 @@ export function json(value: unknown, status = 200, headers: Record<string, strin
 
 interface Session {
   subject: (request: Request) => string | null | Promise<string | null>
+  publicBuyer?: (request: Request) => boolean | Promise<boolean>
   bootstrap?: (request: Request) => Response | Promise<Response>
 }
 
@@ -60,6 +61,8 @@ const expectedErrors: Record<string, number> = {
   slot_unavailable: 409,
   idempotency_conflict: 409,
   booking_not_cancellable: 409,
+  active_hold_exists: 409,
+  booking_rate_limited: 429,
 }
 
 /** Fetch-compatible handler. The runtime supplies and validates the session. */
@@ -98,7 +101,7 @@ export function commercialHandler(repository: CommercialRepository, session: Ses
         const key = request.headers.get('idempotency-key') ?? ''
         const input = uuid.test(key) ? await parseHold(request) : null
         if (!input) return json({ error: 'invalid_request' }, 400)
-        return json(await repository.create(subject, key, input))
+        return json(await repository.create(subject, key, input, await session.publicBuyer?.(request)))
       }
       if (bookingRoute) {
         const [, id, cancel] = bookingRoute

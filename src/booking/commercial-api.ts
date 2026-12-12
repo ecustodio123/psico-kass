@@ -31,6 +31,7 @@ const post = (data: object): RequestInit => ({
 
 export const commercial = {
   session: () => request<{ active: boolean; role: 'buyer' | 'presenter' }>('/session'),
+  guest: () => request<{ role: 'buyer' | 'presenter' }>('/guest', { method: 'POST' }),
   redeem: (invite: string) => request<{ role: 'buyer' | 'presenter' }>('/redeem', post({ invite })),
   logout: () => request('/logout', { method: 'POST' }),
   checkout: (id: string) => request<FinancialCheckout>(`/bookings/${id}/checkout`),

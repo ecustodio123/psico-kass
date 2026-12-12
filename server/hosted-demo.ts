@@ -4,9 +4,28 @@ import { FinanceError, financeStore, verifyEvidence, type Actor, type Obligation
 
 const secret = /^[a-f0-9]{64}$/
 const scenarios: readonly Scenario[] = ['success', 'rejected', 'unknown', 'pending', 'lost']
+const hex = (bytes: ArrayBuffer | Uint8Array) =>
+  Array.from(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('')
+const encoder = new TextEncoder()
 async function digest(value: string) {
-  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))
-  return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('')
+  return hex(await crypto.subtle.digest('SHA-256', encoder.encode(value)))
+}
+function addressBucket(address?: string) {
+  if (!address || !/^[a-f0-9:.]{1,45}$/i.test(address)) return null
+  try {
+    const ip = new URL(address.includes(':') ? `http://[${address}]` : `http://${address}`).hostname
+    if (!ip.startsWith('[')) return /^\d+\.\d+\.\d+\.\d+$/.test(ip) ? ip : null
+    const [left, right = ''] = ip.slice(1, -1).split('::')
+    const start = left ? left.split(':') : []
+    const end = right ? right.split(':') : []
+    const words = [...start, ...Array(8 - start.length - end.length).fill('0'), ...end]
+    if (words.slice(0, 6).join(':') === '0:0:0:0:0:ffff') {
+      return words.slice(6).flatMap(word => [parseInt(word, 16) >> 8, parseInt(word, 16) & 255]).join('.')
+    }
+    return words.slice(0, 4).join(':')
+  } catch {
+    return null
+  }
 }
 const requiredId = (value: unknown) => {
   if (typeof value !== 'string' || !uuid.test(value)) throw new FinanceError('edge_protocol_error', 502)
@@ -26,7 +45,8 @@ export function hostedDemo(store: ReturnType<typeof financeStore>, configuration
   const cookieScope = secure ? 'Path=/; Secure' : 'Path=/api/commercial'
   const cookieValue = (value: string, age: number) =>
     `${cookieName}=${value}; ${cookieScope}; HttpOnly; SameSite=Strict; Max-Age=${age}`
-  const identityRequests = new WeakMap<Request, Promise<{ actor: Actor; token: string } | null>>()
+  const identityRequests = new WeakMap<Request, Promise<{ actor: Actor; token: string; publicBuyer: boolean } | null>>()
+  const rateKey = crypto.subtle.importKey('raw', encoder.encode(bridge), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
   const observations = new Map<string, { at: number; pending: boolean; result: Promise<HostedDemoConfirmation | null> }>()
   let retryAt = 0
   const sending = new Set<string>()
@@ -66,6 +86,24 @@ export function hostedDemo(store: ReturnType<typeof financeStore>, configuration
     return { subject: requiredId(result.subject), role: result.role }
   }
 
+  async function clientFingerprint(address?: string) {
+    const bucket = addressBucket(address)
+    if (!bucket) throw new FinanceError('unavailable', 503)
+    return hex(await crypto.subtle.sign('HMAC', await rateKey, encoder.encode('psico-public:' + bucket)))
+  }
+
+  async function redeem(invite: string, hash: string, buyerOnly = false) {
+    const result = await upstream('/v1/redeem', undefined, { invite })
+    if (typeof result.token !== 'string' || !secret.test(result.token)) throw new FinanceError('edge_protocol_error', 502)
+    const actor = await verifyIdentity(result.token)
+    if ((buyerOnly && actor.role !== 'buyer') || !await store.accept(hash, actor)) throw new FinanceError('invalid_invite', 401)
+    return json({ role: actor.role }, 200, { 'Set-Cookie': cookieValue(result.token, 3600) })
+  }
+
+  function checkLimit(wait: number) {
+    if (wait) throw new FinanceError('rate_limited', 429, String(wait))
+  }
+
   function identity(request: Request) {
     const known = identityRequests.get(request)
     if (known) return known
@@ -75,7 +113,8 @@ export function hostedDemo(store: ReturnType<typeof financeStore>, configuration
       if (!secret.test(token)) return null
       try {
         const actor = await verifyIdentity(token)
-        if (await store.allowed(actor)) return { actor, token }
+        const access = await store.access(actor)
+        if (access) return { actor, token, publicBuyer: access.public_buyer }
         return null
       } catch (error) {
         if (error instanceof FinanceError && error.status === 401) return null
@@ -201,21 +240,26 @@ export function hostedDemo(store: ReturnType<typeof financeStore>, configuration
     return proof ? { state: proof.financialState, eligible: proof.eligible, refunds: proof.refunds.status } : null
   }
 
-  async function handle(request: Request, agenda: (request: Request) => Promise<Response>): Promise<Response> {
+  async function handle(request: Request, agenda: (request: Request) => Promise<Response>, address?: string): Promise<Response> {
     const url = new URL(request.url)
     const path = url.pathname
     const post = request.method === 'POST'
     try {
+      if (path === '/api/commercial/guest' && post) {
+        if (request.body) throw new FinanceError('invalid_request', 400)
+        const current = await identity(request)
+        if (current) return json({ role: current.actor.role })
+        const invite = hex(crypto.getRandomValues(new Uint8Array(32)))
+        const hash = await digest(invite)
+        checkLimit(await store.prepareGuest(hash, await clientFingerprint(address)))
+        return await redeem(invite, hash, true)
+      }
       if (path === '/api/commercial/redeem' && post) {
         const input = await postBody(request)
         if (!exact(input, ['invite']) || typeof input.invite !== 'string' || !secret.test(input.invite)) throw new FinanceError('invalid_invite', 400)
         const hash = await digest(input.invite)
         if (!await store.canRedeem(hash)) throw new FinanceError('invalid_invite', 401)
-        const result = await upstream('/v1/redeem', undefined, { invite: input.invite })
-        if (typeof result.token !== 'string' || !secret.test(result.token)) throw new FinanceError('edge_protocol_error', 502)
-        const actor = await verifyIdentity(result.token)
-        if (!await store.accept(hash, actor)) throw new FinanceError('invalid_invite', 401)
-        return json({ role: actor.role }, 200, { 'Set-Cookie': cookieValue(result.token, 3600) })
+        return await redeem(input.invite, hash)
       }
       if (path === '/api/commercial/session' && request.method === 'GET') {
         const current = await identity(request)
@@ -228,8 +272,14 @@ export function hostedDemo(store: ReturnType<typeof financeStore>, configuration
       }
       const presenterRoute = path.startsWith('/api/commercial/presenter/')
       const financeRoute = path.match(/^\/api\/commercial\/bookings\/([^/]+)\/(checkout|pay)$/)
-      if (!presenterRoute && !financeRoute) return agenda(request)
       const current = await identity(request)
+      if (current?.publicBuyer) {
+        checkLimit(await store.takeLimit('requests', await digest(current.actor.subject)))
+        if (path === '/api/commercial/bookings' && post) {
+          checkLimit(await store.takeLimit('hold_ip', await clientFingerprint(address)))
+        }
+      }
+      if (!presenterRoute && !financeRoute) return agenda(request)
       if (!current) throw new FinanceError('authentication_required', 401)
       const { actor, token } = current
 

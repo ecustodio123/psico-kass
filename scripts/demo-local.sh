@@ -82,6 +82,9 @@ SQL
     if [ "$(printf '%s\n' "select to_regclass('psico_kass.demo_access') is not null;" | sql)" = f ]; then
       sql supabase_admin < supabase/migrations/20261212042747_psico_kass_demo_access.sql
     fi
+    if [ "$(printf '%s\n' "select to_regclass('psico_kass.public_booking_limits') is not null;" | sql)" = f ]; then
+      sql supabase_admin < supabase/migrations/20261212203223_psico_kass_public_booking.sql
+    fi
     node --env-file=.env.psico.local --env-file="$secrets" scripts/demo-provision.mjs
     compose up -d checkout recovery edge-proxy
     node --env-file=.env.psico.local --env-file="$secrets" scripts/demo-provision.mjs ready

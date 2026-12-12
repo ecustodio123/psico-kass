@@ -43,7 +43,7 @@ with tarfile.open(fileobj=io.BytesIO(release)) as outer:
             sys.exit(f'Migración empaquetada distinta: {name}')
 
     commercial = sorted((root / 'supabase/migrations').glob('*.sql'))
-    if len(commercial) != 3 or official[-1] >= commercial[0].name:
+    if len(commercial) != 4 or official[-1] >= commercial[0].name or commercial[-1].name != '20261212203223_psico_kass_public_booking.sql':
         sys.exit('La cadena comercial no coincide con el orden aprobado')
     for migration in commercial:
         shutil.copyfile(migration, migrations / migration.name)

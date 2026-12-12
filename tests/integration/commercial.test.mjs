@@ -30,11 +30,11 @@ async function stop() {
   }
 }
 
-async function api(path, cookie, { method = 'GET', data, key, sendOrigin = origin } = {}) {
+async function api(path, cookie, { method = 'GET', data, key, sendOrigin = origin, extraHeaders = {} } = {}) {
   const response = await fetch(base + path, {
     method, headers: {
       ...(cookie ? { cookie } : {}), ...(method !== 'GET' ? { origin: sendOrigin } : {}),
-      ...(key ? { 'idempotency-key': key } : {}), ...(data ? { 'content-type': 'application/json' } : {}),
+      ...(key ? { 'idempotency-key': key } : {}), ...(data ? { 'content-type': 'application/json' } : {}), ...extraHeaders,
     }, ...(data ? { body: JSON.stringify(data) } : {}),
   })
   assert.equal(response.headers.get('cache-control'), 'no-store')
@@ -93,6 +93,71 @@ test('contrato comercial HTTP y PostgreSQL real', async t => {
     })
     assert.ok(slot, 'Se requieren dos horarios contiguos libres para probar la frontera')
     const original = { serviceId: service.id, professionalId: professional.id, date: slot.date, time: slot.time }
+
+    await t.test('acceso directo, cookies, aislamiento, concurrencia y límites de la agenda pública', async () => {
+      const post = { method: 'POST' }
+      assert.equal((await api('/guest', undefined, { ...post, sendOrigin: 'https://example.test' })).status, 403)
+      assert.equal((await api('/guest', undefined, { ...post, data: { role: 'presenter' } })).status, 400)
+      const createGuest = async () => {
+        const result = await api('/guest', undefined, post)
+        assert.equal(result.status, 200)
+        assert.deepEqual(result.body, { role: 'buyer' })
+        const cookie = result.headers.get('set-cookie')
+        assert.match(cookie, /^kp-demo-local=[a-f0-9]{64}; Path=\/api\/commercial; HttpOnly; SameSite=Strict; Max-Age=3600$/)
+        return cookie.split(';')[0]
+      }
+      const guest = await createGuest()
+      const other = await createGuest()
+      const reuse = await api('/guest', guest, post)
+      assert.deepEqual(reuse.body, { role: 'buyer' })
+      assert.equal(reuse.headers.get('set-cookie'), null)
+      assert.deepEqual((await api('/guest', presenter, post)).body, { role: 'presenter' })
+      assert.equal((await api('/presenter/bookings', guest)).status, 403)
+      assert.equal((await api('/presenter/invites', guest, post)).status, 403)
+      const nextTime = calendar.slots[calendar.slots.indexOf(slot) + 1].time
+      const inputs = [original, { ...original, time: nextTime }]
+      const keys = inputs.map(() => crypto.randomUUID())
+      const results = await Promise.all(inputs.map((input, index) => hold(guest, keys[index], input)))
+      assert.deepEqual(results.map(result => result.status).sort(), [200, 409])
+      const n = results.findIndex(result => result.status === 200)
+      assert.equal(results[1 - n].body.error, 'active_hold_exists')
+      const { id, amountMinor } = results[n].body
+      tracked.push([guest, id])
+      assert.equal(amountMinor, 6000)
+      assert.equal((await hold(guest, keys[n], inputs[n])).body.id, id)
+      assert.equal((await api('/bookings', guest)).body.id, id)
+      assert.equal((await api('/bookings', other)).body, null)
+      assert.equal((await api(`/bookings/${id}`, other)).status, 404)
+      assert.equal((await api(`/bookings/${id}/checkout`, other)).status, 404)
+      assert.equal((await cancel(other, id)).status, 404)
+      assert.equal((await cancel(guest, id)).status, 200)
+      for (let i = 0; i < 2; i++) {
+        const result = await hold(guest, crypto.randomUUID(), original)
+        assert.equal(result.status, 200)
+        tracked.push([guest, result.body.id])
+        assert.equal((await cancel(guest, result.body.id)).status, 200)
+      }
+      assert.equal((await hold(guest, crypto.randomUUID(), original)).body.error, 'booking_rate_limited')
+      assert.equal((await api('/logout', guest, post)).status, 200)
+      assert.equal((await api(`/bookings/${id}`, guest)).status, 401)
+
+      const [ip] = await admin`select fingerprint,hits,expires_at::text from psico_kass.public_booking_limits
+        where lane='guest_ip' order by expires_at desc limit 1`
+      assert.ok(ip)
+      try {
+        await admin`update psico_kass.public_booking_limits set hits=12,expires_at=clock_timestamp()+interval '1 minute'
+          where lane='guest_ip' and fingerprint=${ip.fingerprint}`
+        const denied = await api('/guest', undefined, { ...post, extraHeaders: {
+          'x-psico-client-ip': '192.0.2.18', 'cf-connecting-ip': '192.0.2.18', 'x-forwarded-for': '192.0.2.18',
+        }})
+        assert.equal(denied.status, 429)
+        assert.equal(denied.headers.get('set-cookie'), null)
+        assert.ok(Number(denied.headers.get('retry-after')) > 0)
+      } finally {
+        await admin`update psico_kass.public_booking_limits set hits=${ip.hits},expires_at=${ip.expires_at}::timestamptz
+          where lane='guest_ip' and fingerprint=${ip.fingerprint}`
+      }
+    })
 
     await t.test('catálogo, calendario de Lima, anticipación, horizonte y excepciones', async () => {
       assert.deepEqual([service.priceMinor, service.currency, service.duration, service.buffer, professional.timezone], [6000, 'PEN', 50, 10, 'America/Lima'])
@@ -227,8 +292,19 @@ test('contrato comercial HTTP y PostgreSQL real', async t => {
       }), { code: '42501' })
       const policies = await admin`select relrowsecurity, relforcerowsecurity from pg_class
         where relnamespace='psico_kass'::regnamespace and relkind='r'`
-      assert.equal(policies.length, 6)
+      assert.equal(policies.length, 7)
       assert.ok(policies.every(row => row.relrowsecurity && row.relforcerowsecurity))
+      const [publicGrants] = await admin`select
+        has_schema_privilege('anon','psico_kass','USAGE') as api_private,
+        has_function_privilege('anon','psico_kass.issue_guest_invite(text,uuid)','EXECUTE') as api_issuer,
+        has_function_privilege('psico_kass_runtime','psico_kass.issue_guest_invite(text,uuid)','EXECUTE') as agenda_issuer,
+        has_column_privilege('psico_kass_guest_issuer','kafka_pay_demo.invites','role','INSERT') as issuer_insert,
+        has_table_privilege('psico_kass_guest_issuer','kafka_pay_demo.invites','SELECT,UPDATE,DELETE') as issuer_wider,
+        has_table_privilege('psico_kass_guest_issuer','kafka_pay_demo.sessions','SELECT,INSERT,UPDATE,DELETE') as issuer_sessions`
+      assert.deepEqual(publicGrants, {
+        api_private: false, api_issuer: false, agenda_issuer: false,
+        issuer_insert: true, issuer_wider: false, issuer_sessions: false,
+      })
       const rejected = spawnSync(process.execPath, ['server/local.ts'], {
         env: { ...process.env, NODE_ENV: 'production' }, encoding: 'utf8', timeout: 5000,
       })

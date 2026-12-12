@@ -80,7 +80,7 @@ const server = createServer(async (incoming, outgoing) => {
         if (!path.startsWith('/') || path.startsWith('//')) response = json({ error: 'invalid_request' }, 400)
         else response = await handle(new Request(target + path, {
           method, headers, ...(length > 0 ? { body: new Uint8Array(Buffer.concat(parts)) } : {}),
-        }))
+        }), incoming.socket.remoteAddress)
       }
     }
   } catch {

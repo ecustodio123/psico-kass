@@ -28,6 +28,8 @@ export async function onRequest({ request, env }: { request: Request; env: Envir
     const value = request.headers.get(key)
     if (value) headers.set(key, value)
   }
+  const clientIp = request.headers.get('CF-Connecting-IP')
+  if (clientIp) headers.set('x-psico-client-ip', clientIp)
   const session = incomingSession.exec(request.headers.get('cookie') ?? '')
   if (session) headers.set('cookie', `${cookieName}=${session[1]}`)
 

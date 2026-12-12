@@ -22,7 +22,7 @@ export function InvitationForm({ onRedeem }: { onRedeem: () => Promise<void> }) 
   }
   return <Card><form onSubmit={enter}>
     <h2>Ingresa con una invitación</h2>
-    <p>Solicita al presentador un código de un solo uso para probar la reserva y los pagos MOCK.</p>
+    <p>Usa un código de un solo uso asignado al equipo de la demostración.</p>
     <div className="form-field"><label htmlFor="demo-invite">Invitación de demostración</label>
       <input id="demo-invite" autoComplete="off" value={invite} maxLength={64} required onChange={event => setInvite(event.target.value)} /></div>
     {error && <ErrorState>{error}</ErrorState>}

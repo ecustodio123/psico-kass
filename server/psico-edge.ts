@@ -90,7 +90,7 @@ export function hostedCommercial(env: Record<string, string | undefined>) {
       headers.delete('content-length')
       return await api(new Request(origin + path + url.search, {
         method, headers, body: input?.length ? input.buffer as ArrayBuffer : undefined,
-      }))
+      }), headers.get('x-psico-client-ip') ?? undefined)
     } catch {
       return json({ error: 'unavailable' }, 503)
     }

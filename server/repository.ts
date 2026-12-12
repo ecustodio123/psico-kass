@@ -5,7 +5,7 @@ export interface CommercialRepository {
   catalog(): Promise<Catalog>
   availability(serviceId: string, professionalId: string): Promise<Availability | null>
   booking(subject: string, id?: string): Promise<CommercialBooking | null>
-  create(subject: string, key: string, request: HoldRequest): Promise<CommercialBooking>
+  create(subject: string, key: string, request: HoldRequest, publicBuyer?: boolean): Promise<CommercialBooking>
   cancel(subject: string, id: string): Promise<CommercialBooking | null>
 }
 
@@ -29,10 +29,11 @@ export function commercialRepository(sql: Sql, holdMinutes: number): CommercialR
       return row.value
     },
     booking,
-    async create(subject, key, request) {
+    async create(subject, key, request, publicBuyer) {
       const { serviceId, professionalId, date, time } = request
+      const create = publicBuyer ? sql`psico_kass.create_public_hold` : sql`psico_kass.create_hold`
       const [row] = await sql<{ id: string }[]>`
-        select psico_kass.create_hold(${subject}::uuid, ${key}::uuid, ${serviceId},
+        select ${create}(${subject}::uuid, ${key}::uuid, ${serviceId},
           ${professionalId}::uuid, ${date}::date, ${time}::time, ${holdMinutes}) as id
       `
       const record = await booking(subject, row.id)

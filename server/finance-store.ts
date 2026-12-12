@@ -9,6 +9,13 @@ type Transaction = <T extends readonly (object | undefined)[] = Row[]>(
 export interface Actor { subject: string; role: 'buyer' | 'presenter' }
 export interface Scope { installation: string; merchant: string; group: string }
 export type Scenario = 'success' | 'rejected' | 'unknown' | 'pending' | 'lost'
+const quotas = {
+  guest_ip: { seconds: 600, maximum: 12 },
+  guest_total: { seconds: 60, maximum: 20 },
+  requests: { seconds: 60, maximum: 60 },
+  hold_ip: { seconds: 1200, maximum: 12 },
+} as const
+type Lane = keyof typeof quotas
 export interface Obligation {
   id: string
   buyer_id: string
@@ -69,6 +76,19 @@ export function verifyEvidence(row: Obligation, proof: HostedDemoConfirmation) {
 }
 
 export function financeStore(sql: Sql, scope: Scope) {
+  async function takeLimit(lane: Lane, fingerprint: string, tx: Transaction = sql) {
+    const { seconds, maximum } = quotas[lane]
+    const [window] = await tx<{ wait: number }[]>`
+      insert into psico_kass.public_booking_limits as quota (lane,fingerprint,expires_at,hits)
+      values (${lane},${fingerprint},statement_timestamp()+make_interval(secs=>${seconds}),1)
+      on conflict (lane,fingerprint) do update set
+        expires_at=case when quota.expires_at<=statement_timestamp() then excluded.expires_at else quota.expires_at end,
+        hits=case when quota.expires_at<=statement_timestamp() then 1 else least(quota.hits+1,${maximum}+1) end
+      returning case when hits>${maximum} then greatest(1,ceil(extract(epoch from expires_at-statement_timestamp())))::int
+        else 0 end as wait
+    `
+    return window.wait
+  }
   function withActor<T>(actor: Actor, work: (tx: Transaction) => Promise<T>) {
     return sql.begin(async transaction => {
       const tx = transaction as unknown as Transaction
@@ -118,8 +138,26 @@ export function financeStore(sql: Sql, scope: Scope) {
       return Boolean((await sql`select 1 from psico_kass.demo_access
         where digest=${digest} and subject is null and expires_at > clock_timestamp()`).length)
     },
-    async allowed(actor: Actor) {
-      return Boolean((await sql`select 1 from psico_kass.demo_access where subject=${actor.subject}::uuid and role=${actor.role}`).length)
+    async access(actor: Actor) {
+      const [row] = await sql<{ public_buyer: boolean }[]>`
+        select public_buyer from psico_kass.demo_access where subject=${actor.subject}::uuid and role=${actor.role}
+      `
+      return row
+    },
+    takeLimit,
+    prepareGuest(digest: string, fingerprint: string) {
+      return sql.begin(async transaction => {
+        const tx = transaction as unknown as Transaction
+        const wait = await takeLimit('guest_ip', fingerprint, tx) || await takeLimit('guest_total', '0'.repeat(64), tx)
+        if (wait) return wait
+        await tx`delete from psico_kass.public_booking_limits where (lane,fingerprint) in (
+          select lane,fingerprint from psico_kass.public_booking_limits
+          where expires_at<statement_timestamp()-interval '1 hour'
+          order by expires_at limit 100 for update skip locked)`
+        await tx`select psico_kass.issue_guest_invite(${digest},${scope.group}::uuid)`
+        await tx`insert into psico_kass.demo_access(digest,role,public_buyer) values (${digest},'buyer',true)`
+        return 0
+      }) as Promise<number>
     },
     get: (actor: Actor, id: string) => withActor(actor, tx => lookup(tx, id)),
     list(actor: Actor) {

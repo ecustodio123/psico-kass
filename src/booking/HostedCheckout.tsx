@@ -19,7 +19,7 @@ export default function HostedCheckout({ id, onUpdate }: { id: string; onUpdate:
       await onUpdate(id)
     } catch (error) {
       setError(error instanceof CommercialError && error.code === 'authentication_required'
-        ? 'La sesión terminó. Solicita ayuda al presentador.' : 'No pudimos consultar el pago. Puedes volver a verificar su estado.')
+        ? 'La sesión terminó. Vuelve a abrir la agenda.' : 'No pudimos consultar el pago. Puedes volver a verificar su estado.')
       if (error instanceof CommercialError && error.code === 'authentication_required') await onUpdate(id)
     } finally {
       pending.current = false
@@ -53,7 +53,7 @@ export default function HostedCheckout({ id, onUpdate }: { id: string; onUpdate:
   }
 
   if (!result?.checkout) return error ? <Card><ErrorState>{error}</ErrorState><Button onClick={() => void refresh()}>Volver a verificar</Button></Card>
-    : <LoadingState>Preparando el checkout de demostración…</LoadingState>
+    : <LoadingState>Preparando el pago…</LoadingState>
 
   const checkout: MerchantCheckout = result.blocked && (result.checkout.state === 'ready' || result.checkout.state === 'declined' ||
     result.checkout.state === 'paid' && result.status !== 'confirmed')

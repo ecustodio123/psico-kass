@@ -6,7 +6,7 @@ import { localAdmin, presenterCode } from '../support/demo'
 const origin = 'http://127.0.0.1:43871'
 const headers = { origin }
 const admin = localAdmin()
-const shots = '.hallmark/shots/psico-4'
+const shots = '.hallmark/shots/psico-7'
 
 test.describe.configure({ mode: 'default' })
 test.beforeAll(async () => { await mkdir(shots, { recursive: true }) })
@@ -17,7 +17,7 @@ async function presenter(request: APIRequestContext) {
   expect(result.status()).toBe(200)
 }
 
-async function enter(page: Page, throughForm = false) {
+async function enter(page: Page) {
   if ((await page.request.get('/api/commercial/session')).ok()) return
   const operator = await page.context().browser()!.newContext({ baseURL: origin })
   try {
@@ -25,15 +25,8 @@ async function enter(page: Page, throughForm = false) {
     const issued = await operator.request.post('/api/commercial/presenter/invites', { headers })
     expect(issued.status()).toBe(200)
     const { invite } = await issued.json()
-    if (throughForm) {
-      await page.goto('/reservar')
-      await page.getByLabel('Invitación de demostración').fill(invite)
-      await page.getByRole('button', { name: 'Entrar' }).click()
-      await expect(page.getByRole('table', { name: /Calendario/ })).toBeVisible()
-    } else {
-      const result = await page.request.post('/api/commercial/redeem', { headers, data: { invite } })
-      expect(result.status()).toBe(200)
-    }
+    const result = await page.request.post('/api/commercial/redeem', { headers, data: { invite } })
+    expect(result.status()).toBe(200)
   } finally { await operator.close() }
 }
 
@@ -58,8 +51,8 @@ async function readAvailability(page: Page) {
   return response.json() as Promise<import('../../shared/commercial').Availability>
 }
 
-async function openBooking(page: Page) {
-  await enter(page)
+async function openBooking(page: Page, direct = false) {
+  if (!direct) await enter(page)
   await page.goto('/reservar')
   await expect(page.getByRole('heading', { name: 'Agenda tu sesión' })).toBeVisible()
   await expect(page.getByRole('table', { name: /Calendario/ })).toBeVisible()
@@ -106,8 +99,11 @@ for (const width of [360, 375, 390, 430, 768, 1024, 1440]) {
     await expect(page.locator('.hero-image img')).toBeVisible()
     await expect.poll(() => page.locator('.hero-image img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+    if (width !== 390 && width !== 1440) await enter(page)
     await page.locator('.hero').getByRole('link', { name: 'Agenda tu sesión' }).click()
-    await expect(page.getByRole('heading', { name: 'Ingresa con una invitación' })).toBeVisible()
+    await expect(page.getByRole('table', { name: /Calendario/ })).toBeVisible()
+    await expect(page.locator('main')).not.toContainText(/invitación|inicia sesión/i)
+    if (width === 390 || width === 1440) await capture(page, `00-agenda-${width}`)
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
     expect(errors.filter(message => !message.includes('401'))).toEqual([])
   })
@@ -129,6 +125,21 @@ test('menú móvil, modelo ABC con teclado, preguntas y privacidad', async ({ pa
   await expect(page.getByText(/duración referencial de la sesión/)).toBeVisible()
   await page.getByRole('link', { name: 'Privacidad' }).click()
   await expect(page.getByRole('heading', { name: 'Privacidad en la demostración' })).toBeVisible()
+})
+
+test('las invitaciones y controles de presentación quedan en el acceso del equipo', async ({ page }) => {
+  await page.goto('/reservar/equipo')
+  await expect(page.getByRole('heading', { name: 'Acceso del equipo' })).toBeVisible()
+  await page.getByLabel('Invitación de demostración').fill(await presenterCode(admin))
+  await page.getByRole('button', { name: 'Entrar' }).click()
+  await expect(page.getByRole('region', { name: 'Herramientas de presentación' })).toBeVisible()
+  await page.goto('/reservar')
+  await expect(page.getByRole('button', { name: 'Abrir la agenda pública' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Herramientas de presentación' })).toHaveCount(0)
+  await expect(page.getByLabel('Invitación de demostración')).toHaveCount(0)
+  await page.goto('/reservar/equipo')
+  await page.getByRole('button', { name: 'Cerrar sesión' }).click()
+  await expect(page.getByRole('heading', { name: 'Ingresa con una invitación' })).toBeVisible()
 })
 
 test('calendario, validación y retorno desde el checkout con datos conservados', async ({ page }) => {
@@ -153,12 +164,12 @@ test('calendario, validación y retorno desde el checkout con datos conservados'
   await page.getByRole('button', { name: 'Volver', exact: true }).click()
   await expect(page.getByLabel('Nombre completo')).toHaveValue(fake.name)
   await page.getByRole('button', { name: 'Revisar y continuar' }).click()
-  await expect(page.getByRole('radio', { name: /Tarjeta MOCK/ })).toBeChecked()
-  await page.getByRole('radio', { name: /Tarjeta MOCK/ }).focus()
+  await expect(page.getByRole('radio', { name: /Tarjeta/ })).toBeChecked()
+  await page.getByRole('radio', { name: /Tarjeta/ }).focus()
   await page.keyboard.press('ArrowRight')
-  await expect(page.getByRole('radio', { name: /Yape MOCK/ })).toBeChecked()
+  await expect(page.getByRole('radio', { name: /Yape/ })).toBeChecked()
   await expect(page.getByText('Plin')).toHaveCount(0)
-  await expect(page.getByRole('region', { name: 'Pago de demostración' })).toContainText(/60[.,]00/)
+  await expect(page.getByRole('region', { name: 'Pago de la cita' })).toContainText(/60[.,]00/)
   await expect(page.getByRole('complementary', { name: 'Resumen de la cita' })).toContainText(slot.time)
   await expect(page.locator('main')).not.toContainText(fake.name)
   expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0])
@@ -173,11 +184,10 @@ test('pago en curso, respuesta del navegador perdida y confirmación tras recarg
     }
   })
   await page.setViewportSize({ width: 1440, height: 900 })
-  await enter(page, true)
-  await openBooking(page)
+  await openBooking(page, true)
   await selectSlot(page)
   await fillContact(page)
-  const checkout = page.getByRole('region', { name: 'Pago de demostración' })
+  const checkout = page.getByRole('region', { name: 'Pago de la cita' })
   await expect(checkout).toBeVisible()
   const { id } = await page.request.get('/api/commercial/bookings').then(result => result.json())
   let release!: () => void
@@ -191,19 +201,19 @@ test('pago en curso, respuesta del navegador perdida y confirmación tras recarg
     await gate
     await route.abort().catch(() => {})
   })
-  await checkout.getByRole('button', { name: 'Confirmar pago MOCK' }).click()
+  await checkout.getByRole('button', { name: 'Confirmar pago' }).click()
   try {
-    await expect(page.getByText('Procesando pago simulado', { exact: true }).first()).toBeVisible()
+    await expect(page.getByText('Procesando el pago…', { exact: true }).first()).toBeVisible()
     await capture(page, '04-procesando-1440')
     await committed
     await page.reload()
     await expect(page.getByRole('heading', { name: 'Tu cita está confirmada' })).toBeVisible()
-    const code = await page.locator('.confirmation-reference code').innerText()
+    const code = await page.locator('.confirmation-reference strong').innerText()
     const persisted = await page.request.get(`/api/commercial/bookings/${id}`).then(result => result.json())
-    expect(persisted.confirmationReference).toBe(code)
+    expect(persisted.confirmationReference.slice(0, 8).toUpperCase()).toBe(code)
     const confirmationUrl = page.url()
     await page.reload()
-    await expect(page.locator('.confirmation-reference code')).toHaveText(code)
+    await expect(page.locator('.confirmation-reference strong')).toHaveText(code)
     await capture(page, '06-confirmacion-persistente-1440')
     expect(externalCalls).toEqual([])
     expect(await page.evaluate(() => document.cookie)).not.toContain('kp-demo-local')
@@ -217,7 +227,7 @@ test('pago en curso, respuesta del navegador perdida y confirmación tras recarg
     const next = await extra.json()
     try {
       await page.goto(confirmationUrl)
-      await expect(page.locator('.confirmation-reference code')).toHaveText(code)
+      await expect(page.locator('.confirmation-reference strong')).toHaveText(code)
     } finally {
       await page.request.post(`/api/commercial/bookings/${next.id}/cancel`, { headers })
     }
@@ -260,19 +270,26 @@ for (const [width, height] of [[390, 844], [768, 1024], [1440, 900]]) {
     page.on('pageerror', error => errors.push(error.message))
     page.on('console', message => { if (message.type() === 'error') errors.push(message.text()) })
     await page.setViewportSize({ width, height })
-    await openBooking(page)
+    await openBooking(page, width === 390 || width === 768)
     await selectSlot(page)
+    if (width === 390) await capture(page, '01-datos-390')
     await fillContact(page)
-    const checkout = page.getByRole('region', { name: 'Pago de demostración' })
+    const checkout = page.getByRole('region', { name: 'Pago de la cita' })
     await expect(checkout).toBeVisible()
-    await expect(page.getByText('Entorno de demostración — No se realizan cobros reales.')).toBeVisible()
+    await expect(page.getByText('Demostración. Usa datos ficticios. No se realizarán cobros.')).toBeVisible()
     await expect(page.getByRole('complementary', { name: 'Resumen de la cita' })).toContainText('50 minutos')
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
     const wcag = ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']
     if (width === 390) expect((await new AxeBuilder({ page }).withTags(wcag).analyze()).violations).toEqual([])
     await capture(page, `02-tarjeta-${width}`)
-    await checkout.getByRole('radio', { name: /Yape MOCK/ }).check()
+    await checkout.getByRole('radio', { name: /Yape/ }).check()
     await capture(page, `03-yape-${width}`)
+    if (width === 768) {
+      await checkout.getByRole('button', { name: 'Confirmar pago' }).click()
+      await expect(page.getByRole('heading', { name: 'Tu cita está confirmada' })).toBeVisible()
+      expect(errors).toEqual([])
+      return
+    }
     if (width !== 390) {
       expect(errors).toEqual([])
       await cancelHold(page)
@@ -287,17 +304,17 @@ for (const [width, height] of [[390, 844], [768, 1024], [1440, 900]]) {
       const prepare = await operator.request.post(`/api/commercial/presenter/bookings/${id}/scenario`, { headers, data: { scenario: 'lost' } })
       expect(prepare.status()).toBe(200)
       await capture(page, '01-reserva-activa-movil-390')
-      await checkout.getByRole('button', { name: 'Confirmar pago MOCK' }).click()
-      await expect(checkout.getByRole('status')).toContainText('Métodos bloqueados')
-      await expect(checkout.getByRole('radio', { name: /Tarjeta MOCK/ })).toBeDisabled()
-      await expect(checkout.getByRole('radio', { name: /Yape MOCK/ })).toBeDisabled()
-      await expect(checkout.getByRole('button', { name: 'Confirmar pago MOCK' })).toBeDisabled()
+      await checkout.getByRole('button', { name: 'Confirmar pago' }).click()
+      await expect(checkout.getByRole('status')).toContainText('Estamos verificando el pago')
+      await expect(checkout.getByRole('radio', { name: /Tarjeta/ })).toBeDisabled()
+      await expect(checkout.getByRole('radio', { name: /Yape/ })).toBeDisabled()
+      await expect(checkout.getByRole('button', { name: 'Confirmar pago' })).toBeDisabled()
       expect((await new AxeBuilder({ page }).withTags(wcag).analyze()).violations).toEqual([])
       await capture(page, '05-pago-incierto-movil-390')
       await admin`update psico_kass.allocations set expires_at=clock_timestamp()-interval '1 sec' where booking_id=${id}::uuid`
       const result = await operator.request.post(`/api/commercial/presenter/bookings/${id}/reconcile`, { headers })
       expect(result.status()).toBe(200)
-      await expect(page.getByText('Pago confirmado pendiente de resolución.', { exact: false })).toBeVisible()
+      await expect(page.getByText('El pago se confirmó después del vencimiento.', { exact: false })).toBeVisible()
       await capture(page, '07-pago-tardio-movil-390')
       const refund = await operator.request.post(`/api/commercial/presenter/bookings/${id}/refund`, { headers })
       expect(refund.status()).toBe(200)
@@ -313,7 +330,7 @@ test('recarga recupera la reserva y conserva el vencimiento', async ({ page }) =
   await openBooking(page)
   await selectSlot(page)
   await fillContact(page)
-  await expect(page.getByText('Reserva temporal activa.')).toBeVisible()
+  await expect(page.getByText('Tu horario está reservado.')).toBeVisible()
   const previous = await page.request.get('/api/commercial/bookings').then(result => result.json())
   await page.reload()
   await expect(page.getByText('Recuperamos tu reserva temporal.')).toBeVisible()
@@ -340,7 +357,7 @@ test('reintento tras perder la respuesta usa la misma clave y recupera la reserv
   await expect(page.getByRole('alert')).toContainText('No pudimos conectar')
   const committed = await page.request.get('/api/commercial/bookings').then(result => result.json())
   await page.getByRole('button', { name: 'Revisar y continuar' }).click()
-  await expect(page.getByText('Reserva temporal activa.')).toBeVisible()
+  await expect(page.getByText('Tu horario está reservado.')).toBeVisible()
   expect(keys).toHaveLength(2)
   expect(keys[1]).toBe(keys[0])
   const recovered = await page.request.get('/api/commercial/bookings').then(result => result.json())

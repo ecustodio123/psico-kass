@@ -3,8 +3,16 @@ import type { Availability, Catalog, CommercialBooking, CommercialService, HoldR
 import { CommercialError, commercial } from './commercial-api'
 
 const connectionMessage = 'No pudimos conectar con la agenda. Intenta de nuevo.'
+const expiredMessage = 'Tu sesión de reserva terminó. Puedes volver a abrir la agenda.'
+const limitMessage = 'Hubo demasiadas solicitudes. Espera un momento antes de volver a intentar.'
 
-export function useCommercialBooking(requestedId: string | null) {
+async function startSession(staff: boolean) {
+  if (staff) return commercial.session()
+  // Tabs in the same browser share a cookie. Recheck it inside the lock before issuing a guest session.
+  return navigator.locks ? navigator.locks.request('psico-booking-session', commercial.guest) : commercial.guest()
+}
+
+export function useCommercialBooking(requestedId: string | null, staff: boolean) {
   const [catalog, setCatalog] = useState<Catalog>()
   const [observed, setObserved] = useState<{ booking: CommercialBooking; at: number }>()
   const [error, setError] = useState('')
@@ -20,6 +28,7 @@ export function useCommercialBooking(requestedId: string | null) {
   const holdOperation = useRef<{ payload: string; key: string } | undefined>(undefined)
   const bootRequest = useRef<{
     id: string | null
+    staff: boolean
     task: Promise<{ catalog: Catalog | null; latest: CommercialBooking | null; role: 'buyer' | 'presenter' }>
   } | undefined>(undefined)
 
@@ -32,10 +41,10 @@ export function useCommercialBooking(requestedId: string | null) {
   const load = useCallback(async (active: () => boolean = () => true) => {
     setLoading(true)
     setError('')
-    if (!bootRequest.current || bootRequest.current.id !== requestedId) {
+    if (!bootRequest.current || bootRequest.current.id !== requestedId || bootRequest.current.staff !== staff) {
       const task = (async () => {
-        const { role } = await commercial.session()
-        if (role === 'presenter') return { catalog: null, latest: null, role }
+        const { role } = await startSession(staff)
+        if (staff || role === 'presenter') return { catalog: null, latest: null, role }
         const selection = requestedId ? commercial.booking(encodeURIComponent(requestedId)).catch(error => {
           if (error instanceof CommercialError && ['booking_not_found', 'invalid_request'].includes(error.code)) return null
           throw error
@@ -43,14 +52,14 @@ export function useCommercialBooking(requestedId: string | null) {
         const [services, professionals, latest] = await Promise.all([commercial.services(), commercial.professionals(), selection])
         return { catalog: { services, professionals }, latest, role }
       })()
-      bootRequest.current = { id: requestedId, task }
+      bootRequest.current = { id: requestedId, staff, task }
     }
     const pending = bootRequest.current
     try {
       const response = await pending.task
       if (!active()) return
       setRole(response.role)
-      setNeedsInvite(false)
+      setNeedsInvite(staff && response.role !== 'presenter')
       setCatalog(response.catalog ?? undefined)
       if (response.latest) record(response.latest)
       else setObserved(undefined)
@@ -61,8 +70,9 @@ export function useCommercialBooking(requestedId: string | null) {
         setRole(undefined)
         setCatalog(undefined)
         setObserved(undefined)
-        setNeedsInvite(true)
-      } else setError(connectionMessage)
+        setNeedsInvite(staff)
+        if (!staff) setError(expiredMessage)
+      } else setError(error instanceof CommercialError && error.status === 429 ? limitMessage : connectionMessage)
     } finally {
       if (bootRequest.current === pending) bootRequest.current = undefined
       if (active()) {
@@ -70,7 +80,7 @@ export function useCommercialBooking(requestedId: string | null) {
         setLoading(false)
       }
     }
-  }, [requestedId])
+  }, [requestedId, staff])
 
   useEffect(() => {
     let active = true
@@ -98,8 +108,8 @@ export function useCommercialBooking(requestedId: string | null) {
           setObserved(current => current?.booking.id === heldId ? undefined : current)
           setRecovered(false)
           setRole(undefined)
-          setNeedsInvite(true)
-          setError('La sesión terminó. Usa una invitación nueva para entrar.')
+          setCatalog(undefined)
+          setError(expiredMessage)
         } else setError(connectionMessage)
       }
     }, 4000)
@@ -124,8 +134,20 @@ export function useCommercialBooking(requestedId: string | null) {
       setRecovered(false)
       return { ok: true, conflict: false }
     } catch (error) {
-      const conflict = error instanceof CommercialError && error.code === 'slot_unavailable'
-      setError(conflict ? 'Ese horario dejó de estar disponible. Elige otro para continuar.' : connectionMessage)
+      const code = error instanceof CommercialError ? error.code : ''
+      const conflict = code === 'slot_unavailable'
+      if (code === 'active_hold_exists') {
+        await load()
+        setError('Ya hay un horario reservado en esta sesión.')
+      } else if (code === 'authentication_required') {
+        setRole(undefined)
+        setCatalog(undefined)
+        setError(expiredMessage)
+      } else {
+        setError(conflict ? 'Ese horario dejó de estar disponible. Elige otro para continuar.'
+          : code === 'booking_rate_limited' ? 'Llegaste al límite temporal de reservas. Vuelve a intentar más tarde.'
+          : error instanceof CommercialError && error.status === 429 ? limitMessage : connectionMessage)
+      }
       return { ok: false, conflict }
     } finally {
       setBusy(false)
@@ -161,7 +183,9 @@ export function useCommercialBooking(requestedId: string | null) {
     } catch (error) {
       if (error instanceof CommercialError && error.code === 'authentication_required') {
         setRole(undefined)
-        setNeedsInvite(true)
+        setCatalog(undefined)
+        setObserved(undefined)
+        setError(expiredMessage)
       } else setError(connectionMessage)
     }
   }, [])

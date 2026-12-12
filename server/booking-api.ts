@@ -18,6 +18,9 @@ export function bookingApi(agendaSql: Sql, financeSql: Sql, configuration: {
       const current = await demo.identity(request)
       return current?.actor.role === 'buyer' ? current.actor.subject : null
     },
+    async publicBuyer(request) {
+      return (await demo.identity(request))?.publicBuyer ?? false
+    },
   })
-  return (request: Request) => demo.handle(request, agenda)
+  return (request: Request, address?: string) => demo.handle(request, agenda, address)
 }
