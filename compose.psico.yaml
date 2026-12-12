@@ -1,0 +1,20 @@
+services:
+  db:
+    image: postgres:16@sha256:71e27bf60b70bded003791b5573f8b808365613f341df20ffcf0c1ed7bc13ddf
+    environment:
+      POSTGRES_DB: psico_kass
+      POSTGRES_PASSWORD: ${PSICO_DB_ADMIN_PASSWORD:?}
+      PSICO_DB_RUNTIME_PASSWORD: ${PSICO_DB_RUNTIME_PASSWORD:?}
+    ports:
+      - "127.0.0.1:${PSICO_DB_PORT:-55493}:5432"
+    volumes:
+      - commercial_data:/var/lib/postgresql/data
+      - ./supabase/migrations/20261212033019_psico_kass_commercial.sql:/docker-entrypoint-initdb.d/10-psico.sql:ro
+      - ./scripts/postgres-runtime.sql:/docker-entrypoint-initdb.d/20-runtime.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d psico_kass"]
+      interval: 2s
+      timeout: 3s
+      retries: 25
+volumes:
+  commercial_data:

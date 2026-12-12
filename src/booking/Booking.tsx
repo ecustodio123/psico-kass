@@ -1,14 +1,14 @@
-import { lazy, Suspense, useEffect, useReducer, useState, type FormEvent, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { ArrowLeft, ArrowRight, CalendarDays, Check, Clock3, Info, LockKeyhole, Monitor } from 'lucide-react'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { Badge, Button, Card, Container, Dialog, EmptyState, ErrorState, LoadingState, Portrait } from '../components/ui'
-import type { TherapyService } from '../config/booking'
+import type { CommercialBooking, CommercialService, Professional } from '../../shared/commercial'
 import { site } from '../config/site'
 import { Calendar } from './Calendar'
-import { generateSlots, horizonEnd, todayInZone } from './availability'
 import { dateLabel, priceLabel } from './format'
-import { activeServices, bookingReducer, createDraft, validateContact } from './state'
-import type { AppointmentSlot, BookingDraft, Contact } from './types'
+import { emptyContact, validateContact } from './state'
+import { useCommercialAvailability, useCommercialBooking } from './useCommercialBooking'
+import type { AppointmentSlot, Contact } from './types'
 
 const LocalCheckout = import.meta.env.DEV && ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)
   ? lazy(() => import('./LocalCheckout'))
@@ -27,18 +27,25 @@ function BookingStepper({ step }: { step: number }) {
   </ol>
 }
 
-function Summary({ service, day, time }: { service?: TherapyService; day?: string; time?: string }) {
+function Summary({ service, professional: professionalRecord, day, time, booking }: {
+  service?: CommercialService; professional?: Professional; day?: string; time?: string; booking?: CommercialBooking
+}) {
+  const name = booking?.professionalName ?? professionalRecord?.name
+  const title = booking?.serviceName ?? service?.name
+  const date = booking?.date ?? day
+  const start = booking?.time ?? time
+  const amount = booking?.amountMinor ?? service?.priceMinor
   return <aside className="booking-summary" aria-label="Resumen de la cita">
     <h2>Tu sesión</h2>
-    <div className="summary-professional"><Portrait photo={professional.photos.about} /><div><strong>{professional.shortName}</strong><small>{professional.title}</small></div></div>
-    {service ? <>
-      <p className="summary-service">{service.name}</p>
+    {name && <div className="summary-professional"><Portrait photo={professional.photos.about} /><div><strong>{name}</strong><small>{professional.title}</small></div></div>}
+    {title && amount !== undefined ? <>
+      <p className="summary-service">{title}</p>
       <ul className="summary-details">
-        <li><CalendarDays size={17} aria-hidden="true" />{day ? dateLabel(day) : 'Selecciona una fecha'}</li>
-        <li><Clock3 size={17} aria-hidden="true" />{time ? `${time} (Perú) · ` : ''}{service.duration} minutos</li>
-        <li><Monitor size={17} aria-hidden="true" />{service.modality}</li>
+        <li><CalendarDays size={17} aria-hidden="true" />{date ? dateLabel(date) : 'Selecciona una fecha'}</li>
+        <li><Clock3 size={17} aria-hidden="true" />{start ? `${start} (Perú) · ` : ''}{booking?.duration ?? service?.duration} minutos</li>
+        <li><Monitor size={17} aria-hidden="true" />{booking?.modality ?? service?.modality}</li>
       </ul>
-      <div className="summary-price"><div><small>Costo por sesión</small><strong>{priceLabel(service.price)}</strong></div></div>
+      <div className="summary-price"><div><small>Costo por sesión</small><strong>{priceLabel(amount / 100)}</strong></div></div>
     </> : <p>Selecciona un servicio para ver los detalles.</p>}
   </aside>
 }
@@ -59,12 +66,13 @@ function FormField({ field, label, type = 'text', contact, error, onUpdate }: {
   </div>
 }
 
-function ContactForm({ contact, onUpdate, onContinue, onBack }: { contact: Contact; onUpdate: (values: Partial<Contact>) => void; onContinue: () => void; onBack: () => void }) {
+function ContactForm({ contact, onUpdate, onContinue, onBack, busy }: { contact: Contact; busy: boolean; onUpdate: (values: Partial<Contact>) => void; onContinue: () => void; onBack: () => void }) {
   const [attempted, setAttempted] = useState(false)
   const errors = attempted ? validateContact(contact) : {}
 
   function submit(event: FormEvent) {
     event.preventDefault()
+    if (busy) return
     const issues = validateContact(contact)
     const first = Object.keys(issues)[0]
     setAttempted(true)
@@ -88,119 +96,175 @@ function ContactForm({ contact, onUpdate, onContinue, onBack }: { contact: Conta
     </fieldset>
     <label className="consent"><input id="accepted" type="checkbox" checked={contact.accepted} aria-describedby={errors.accepted ? 'accepted-error' : undefined} onChange={event => onUpdate({ accepted: event.target.checked })} />Acepto los terminos y condiciones.</label>
     {errors.accepted && <span id="accepted-error" className="field-error">{errors.accepted}</span>}
-    <div className="form-actions"><Button variant="quiet" onClick={onBack}><ArrowLeft size={17} aria-hidden="true" />Volver</Button><Button type="submit">Revisar y continuar <ArrowRight size={17} aria-hidden="true" /></Button></div>
+    <div className="form-actions"><Button variant="quiet" disabled={busy} onClick={onBack}><ArrowLeft size={17} aria-hidden="true" />Volver</Button><Button type="submit" disabled={busy}>{busy ? 'Reservando horario…' : 'Revisar y continuar'} <ArrowRight size={17} aria-hidden="true" /></Button></div>
   </form></Card>
 }
 
-function Checkout({ service, draft, onBack }: { service: TherapyService; draft: BookingDraft; onBack: () => void }) {
+function HoldStatus({ booking, remaining, recovered }: {
+  booking: CommercialBooking; remaining: number; recovered: boolean
+}) {
+  if (booking.status === 'held') {
+    const mm = String(Math.floor(remaining / 60)).padStart(2, '0')
+    const ss = String(remaining % 60).padStart(2, '0')
+    return <div className="hold-status">
+      <p role="status">{recovered ? 'Recuperamos tu reserva temporal.' : 'Reserva temporal activa.'}</p>
+      <p>{remaining > 0 ? <>Tiempo restante <strong>{mm}:{ss}</strong></> : 'Verificando el vencimiento con la agenda…'}</p>
+    </div>
+  }
+  if (booking.status === 'expired') return <ErrorState>La reserva temporal venció. El horario volvió a estar disponible si nadie lo tomó.</ErrorState>
+  if (booking.status === 'cancelled') return <p className="hold-status" role="status">Reserva temporal cancelada.</p>
+  return <p className="hold-status" role="status">Esta reserva requiere una revisión de su estado.</p>
+}
+
+function Checkout({ booking, remaining, recovered, onBack }: {
+  booking: CommercialBooking; remaining: number; recovered: boolean; onBack: () => void
+}) {
   return <div className="booking-grid">
     <div className="booking-payment">
+      <HoldStatus booking={booking} remaining={remaining} recovered={recovered} />
       <p className="demo-notice"><LockKeyhole size={18} aria-hidden="true" />Entorno de demostración — No se realizan cobros reales.</p>
-      {LocalCheckout ? <Suspense fallback={<LoadingState>Cargando muestra local…</LoadingState>}>
-        <LocalCheckout />
-      </Suspense> : <Card>
-        <h2>Pago de demostración</h2>
-        <p>El checkout de demostración estará disponible cuando se conecte al backend.</p>
-      </Card>}
+      {booking.status === 'held' && remaining > 0 && (LocalCheckout
+        ? <Suspense fallback={<LoadingState>Cargando muestra local…</LoadingState>}>
+          <LocalCheckout key={booking.id} amountMinor={booking.amountMinor} />
+        </Suspense> : <Card>
+          <h2>Pago de demostración</h2>
+          <p>El checkout de demostración estará disponible cuando se conecte al backend financiero.</p>
+        </Card>)}
       <div className="form-actions"><Button variant="quiet" onClick={onBack}><ArrowLeft size={16} aria-hidden="true" />Volver</Button></div>
     </div>
-    <Summary service={service} day={draft.day} time={draft.time} />
+    <Summary booking={booking} />
   </div>
 }
 
 export default function Booking() {
-  const [draft, dispatch] = useReducer(bookingReducer, undefined, createDraft)
+  const agenda = useCommercialBooking()
+  const [serviceId, setServiceId] = useState('')
+  const [selection, setSelection] = useState({ date: '', time: '' })
+  const [contactDraft, setContactDraft] = useState(emptyContact)
   const [cancel, setCancel] = useState(false)
-  const [now, setNow] = useState(() => new Date())
-  const [sessionStart] = useState(() => todayInZone(now))
+  const [restored, setRestored] = useState(false)
+  const { catalog, booking, loading, recovered } = agenda
   const location = useLocation()
   const navigate = useNavigate()
-  const service = activeServices.find(item => item.id === draft.serviceId)
   const payment = location.pathname === roots.payment
   const contact = location.pathname === roots.selection && new URLSearchParams(location.search).get('paso') === 'datos'
-  const today = todayInZone(now)
-  const slots = (day: string, at = now) => service ? generateSlots({ day, service, now: at, sessionStart, occupied: [] }) : []
-  const availableNow = () => slots(draft.day, new Date()).some(slot => slot.status === 'available' && slot.time === draft.time)
-  const canSelect = (day: string) => slots(day).some(slot => slot.status === 'available')
+  const service = catalog?.services.find(item => item.id === (serviceId || catalog.services[0]?.id))
+  const professional = catalog?.professionals.find(item => item.id === service?.professionalId)
+  const { availability, error: availabilityError, refresh } = useCommercialAvailability(service)
+  const slots = availability?.slots ?? []
+  const daySlots = selection.date ? slots.filter(slot => slot.date === selection.date) : []
+  const canSelect = (day: string) => slots.some(slot => slot.date === day && slot.status === 'available')
+  const validSelection = daySlots.some(slot => slot.time === selection.time && slot.status === 'available')
 
   useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), 30_000)
-    return () => clearInterval(timer)
-  }, [])
+    if (loading || restored || !catalog) return
+    setRestored(true)
+    if (recovered && booking?.status === 'held') navigate(roots.payment, { replace: true })
+  }, [loading, restored, catalog, recovered, booking?.status, navigate])
 
-  if (location.pathname === roots.confirmation) return <Navigate to={roots.selection} replace />
-  if (payment && (!service || draft.status !== 'pending_payment')) {
+  if (location.pathname === roots.confirmation || (!payment && location.pathname !== roots.selection)) {
     return <Navigate to={roots.selection} replace />
   }
-  if (contact && (!service || !draft.day || !draft.time)) return <Navigate to={roots.selection} replace />
-  if (!payment && location.pathname !== roots.selection) return <Navigate to={roots.selection} replace />
-
-  function expire() {
-    dispatch({ type: 'expire' })
-    setNow(new Date())
-    navigate(roots.selection, { replace: true })
+  if (catalog && !loading && ((payment && booking?.status !== 'held') || (contact && !selection.time))) {
+    return <Navigate to={roots.selection} replace />
   }
 
-  function goToContact() {
-    if (!availableNow()) { expire(); return }
-    dispatch({ type: 'edit' })
-    navigate(roots.contact)
+  async function goToReview() {
+    if (!service) return
+    if (booking?.status === 'held') {
+      navigate(roots.payment)
+      return
+    }
+    const result = await agenda.hold({ serviceId: service.id, professionalId: service.professionalId, ...selection })
+    if (result.ok) navigate(roots.payment)
+    if (result.conflict) {
+      setSelection(current => ({ ...current, time: '' }))
+      refresh()
+      navigate(roots.selection, { replace: true })
+    }
   }
 
-  function goToReview() {
-    if (!availableNow()) { expire(); return }
-    dispatch({ type: 'review' })
-    navigate(roots.payment)
+  function backFromPayment() {
+    if (selection.time && booking?.status === 'held') navigate(roots.contact)
+    else navigate(roots.selection)
+  }
+
+  async function cancelBooking() {
+    if (booking?.status === 'held' && !await agenda.cancel()) return
+    setCancel(false)
+    setContactDraft(emptyContact)
+    setSelection({ date: '', time: '' })
+    refresh()
+    navigate(booking ? roots.selection : '/', { replace: true })
   }
 
   const step = payment ? 2 : contact ? 1 : 0
-  const stepTitles = ['Agenda tu sesión', 'Completa tus datos de prueba', 'Revisa tu cita']
+  const titles = ['Agenda tu sesión', 'Completa tus datos de prueba', 'Revisa tu cita']
   let view: ReactNode
 
-  if (payment && service) {
-    view = <Checkout service={service} draft={draft}
-      onBack={() => { dispatch({ type: 'edit' }); navigate(roots.contact) }} />
+  if (loading) {
+    view = <LoadingState>Cargando la agenda…</LoadingState>
+  } else if (!catalog) {
+    view = <Button onClick={() => void agenda.load()}>Volver a cargar la agenda</Button>
+  } else if (payment && booking) {
+    view = <Checkout booking={booking} remaining={agenda.remaining} recovered={recovered} onBack={backFromPayment} />
   } else if (contact) {
-    view = <div className="booking-grid"><ContactForm contact={draft.contact} onUpdate={values => dispatch({ type: 'contact', contact: { ...draft.contact, ...values } })}
-      onContinue={goToReview} onBack={() => navigate(roots.selection)} /><Summary service={service} day={draft.day} time={draft.time} /></div>
+    view = <div className="booking-grid">
+      <ContactForm contact={contactDraft} busy={agenda.busy} onUpdate={values => setContactDraft(current => ({ ...current, ...values }))}
+        onContinue={() => void goToReview()} onBack={() => navigate(roots.selection)} />
+      <Summary service={service} professional={professional} day={selection.date} time={selection.time} />
+    </div>
   } else {
-    const daySlots = draft.day ? slots(draft.day) : []
     view = <div className="booking-grid">
       <Card className="selection">
         <h2>Elige una fecha y un horario</h2>
         <p className="booking-zone"><Clock3 size={16} aria-hidden="true" />{site.timeZoneLabel}</p>
-        {activeServices.length > 1 && <div className="form-field"><label htmlFor="service">Servicio</label>
-          <select id="service" value={draft.serviceId} onChange={event => dispatch({ type: 'select', values: { serviceId: event.target.value, day: '', time: '' } })}>
-            <option value="">Selecciona un servicio</option>{activeServices.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-          </select></div>}
-        {draft.status === 'expired' && <ErrorState>Ese horario dejó de estar disponible. Elige otro para continuar.</ErrorState>}
-        {service ? <div className="date-layout">
-          <Calendar key={service.id} today={today} end={horizonEnd(today)} selected={draft.day} canSelect={canSelect}
-            onSelect={day => { if (day !== draft.day) dispatch({ type: 'select', values: { day, time: '' } }) }} />
-          <section className="times" aria-label="Horarios">
-            <h3>Horarios</h3>
-            {!draft.day && <EmptyState><CalendarDays size={23} aria-hidden="true" />Elige una fecha para consultar los horarios.</EmptyState>}
-            {draft.day && <><p className="selected-date" aria-live="polite">{dateLabel(draft.day)}</p>
-              {daySlots.length ? <div className="time-grid">{daySlots.map(slot => <TimeSlot key={slot.time} slot={slot} selected={draft.time === slot.time}
-                onSelect={() => dispatch({ type: 'select', values: { time: slot.time } })} />)}</div> : <EmptyState>Elige otra fecha para consultar sus horarios.</EmptyState>}</>}
-          </section>
-        </div> : <EmptyState>{activeServices.length ? 'Selecciona un servicio para consultar sus horarios.' : 'Por ahora no hay servicios disponibles.'}</EmptyState>}
+        {booking && <HoldStatus booking={booking} remaining={agenda.remaining} recovered={recovered} />}
+        {booking?.status === 'held' ? <Button onClick={() => navigate(roots.payment)}>Ver reserva temporal</Button> : <>
+          {catalog.services.length > 1 && <div className="form-field"><label htmlFor="service">Servicio</label>
+            <select id="service" value={service?.id ?? ''} onChange={event => {
+              setServiceId(event.target.value); setSelection({ date: '', time: '' })
+            }}>{catalog.services.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></div>}
+          {availabilityError && <ErrorState>{availabilityError} <Button variant="quiet" onClick={refresh}>Reintentar</Button></ErrorState>}
+          {service && !availability && !availabilityError && <LoadingState>Consultando disponibilidad…</LoadingState>}
+          {service && availability && <div className="date-layout">
+            <Calendar key={service.id} today={availability.today} end={availability.end} selected={selection.date} canSelect={canSelect}
+              onSelect={date => { if (date !== selection.date) setSelection({ date, time: '' }) }} />
+            <section className="times" aria-label="Horarios">
+              <h3>Horarios</h3>
+              {!selection.date && <EmptyState><CalendarDays size={23} aria-hidden="true" />Elige una fecha para consultar los horarios.</EmptyState>}
+              {selection.date && <><p className="selected-date" aria-live="polite">{dateLabel(selection.date)}</p>
+                {daySlots.length ? <div className="time-grid">{daySlots.map(slot => <TimeSlot key={slot.time} slot={slot}
+                  selected={selection.time === slot.time} onSelect={() => setSelection({ date: selection.date, time: slot.time })} />)}</div>
+                  : <EmptyState>Elige otra fecha para consultar sus horarios.</EmptyState>}</>}
+            </section>
+          </div>}
+          {!service && <EmptyState>No hay servicios disponibles.</EmptyState>}
+        </>}
       </Card>
-      <div className="summary-column"><Summary service={service} day={draft.day} time={draft.time} />
-        <Button className="booking-next" disabled={!daySlots.some(slot => slot.time === draft.time && slot.status === 'available')} onClick={goToContact}>Continuar <ArrowRight size={17} aria-hidden="true" /></Button>
+      <div className="summary-column">
+        <Summary service={service} professional={professional} day={selection.date} time={selection.time} />
+        {booking?.status !== 'held' && <Button className="booking-next" disabled={!validSelection || Boolean(availabilityError)} onClick={() => {
+          agenda.setError(''); navigate(roots.contact)
+        }}>Continuar <ArrowRight size={17} aria-hidden="true" /></Button>}
       </div>
     </div>
   }
 
   return <main id="contenido" className="booking-page"><Container>
-    <div className="booking-heading"><Badge>Reserva de demostración</Badge><h1>{stepTitles[step]}</h1><p>Explora el flujo de reserva. Las citas y los pagos son simulados.</p></div>
+    <div className="booking-heading"><Badge>Reserva de demostración</Badge><h1>{titles[step]}</h1><p>Explora el flujo de reserva. Las citas y los pagos son simulados.</p></div>
     <BookingStepper step={step} />
+    {agenda.error && <ErrorState>{agenda.error}</ErrorState>}
     {view}
-    <Button className="cancel-button" variant="quiet" onClick={() => setCancel(true)}>Cancelar demostración</Button>
-    {cancel && <Dialog title="¿Cancelar la demostración?" onClose={() => setCancel(false)}>
-      <p>Se eliminarán tu selección y los datos ficticios que hayas escrito.</p>
-      <div className="form-actions"><Button variant="outline" onClick={() => setCancel(false)}>Seguir reservando</Button>
-        <Button onClick={() => { dispatch({ type: 'cancel' }); setCancel(false); navigate('/', { replace: true }) }}>Cancelar reserva</Button></div>
+    {catalog && (booking?.status === 'held' || contact || selection.date) && <Button className="cancel-button" variant="quiet"
+      disabled={agenda.busy} onClick={() => setCancel(true)}>{booking?.status === 'held' ? 'Cancelar reserva temporal' : 'Cancelar demostración'}</Button>}
+    {cancel && <Dialog title={booking?.status === 'held' ? '¿Cancelar la reserva temporal?' : '¿Cancelar la demostración?'} onClose={() => {
+      if (!agenda.busy) setCancel(false)
+    }}>
+      <p>{booking?.status === 'held' ? 'El horario quedará libre y se eliminarán los datos ficticios del formulario.' : 'Se eliminarán tu selección y los datos ficticios que hayas escrito.'}</p>
+      {agenda.error && <ErrorState>{agenda.error}</ErrorState>}
+      <div className="form-actions"><Button variant="outline" disabled={agenda.busy} onClick={() => setCancel(false)}>Seguir reservando</Button>
+        <Button disabled={agenda.busy} onClick={() => void cancelBooking()}>Cancelar reserva</Button></div>
     </Dialog>}
   </Container></main>
 }

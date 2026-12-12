@@ -3,20 +3,45 @@ import { expect, test, type Page } from '@playwright/test'
 
 const fake = { name: 'María Ejemplo', email: 'maria@example.test', phone: '900000000' }
 
-function calendarDay(page: Page, day: string) {
-  return page.getByRole('button', { name: new RegExp(day) })
+const professionalId = 'aaff4c17-7aa1-455e-81e5-cd4df1b016ac'
+const availabilityPath = '/api/commercial/availability?serviceId=individual-online&professionalId=' + professionalId
+const monthFormat = new Intl.DateTimeFormat('es-PE', { timeZone: 'UTC', month: 'long', year: 'numeric' })
+
+function dayLabel(day: string) {
+  return new Intl.DateTimeFormat('es-PE', { timeZone: 'UTC', dateStyle: 'full' }).format(new Date(day + 'T12:00:00Z'))
 }
 
-async function openBooking(page: Page, origin = '') {
-  await page.clock.setFixedTime(new Date('2026-12-14T14:15:00Z'))
-  await page.goto(`${origin}/reservar`)
+async function readAvailability(page: Page) {
+  const response = await page.request.get(availabilityPath)
+  expect(response.ok()).toBeTruthy()
+  return response.json() as Promise<import('../../shared/commercial').Availability>
+}
+
+async function openBooking(page: Page) {
+  await page.goto('/reservar')
   await expect(page.getByRole('heading', { name: 'Agenda tu sesión' })).toBeVisible()
+  await expect(page.getByRole('table', { name: /Calendario/ })).toBeVisible()
 }
 
 async function selectSlot(page: Page) {
-  await calendarDay(page, 'martes,? 15 de diciembre').click()
-  await page.getByRole('button', { name: '09:00', exact: true }).click()
+  const calendar = await readAvailability(page)
+  const slot = calendar.slots.find(item => item.date > calendar.today && item.status === 'available')
+  if (!slot) throw new Error('Se requiere un horario libre en el entorno local')
+  const month = monthFormat.format(new Date(slot.date + 'T12:00:00Z'))
+  const heading = page.getByRole('heading', { name: month, exact: false })
+  for (let step = 0; step < 2 && !await heading.isVisible(); step++) {
+    await page.getByRole('button', { name: 'Mes siguiente' }).click()
+  }
+  await page.getByRole('button', { name: dayLabel(slot.date), exact: true }).click()
+  await page.getByRole('button', { name: slot.time, exact: true }).click()
   await page.getByRole('button', { name: 'Continuar', exact: true }).click()
+  return slot
+}
+
+async function cancelHold(page: Page) {
+  await page.getByRole('button', { name: 'Cancelar reserva temporal' }).click()
+  await page.getByRole('button', { name: 'Cancelar reserva', exact: true }).click()
+  await expect(page.getByText('Reserva temporal cancelada.')).toBeVisible()
 }
 
 async function fillContact(page: Page) {
@@ -66,21 +91,20 @@ test('menú móvil, modelo ABC con teclado, preguntas y privacidad', async ({ pa
 
 test('calendario, validación y retorno desde la muestra de pago con datos conservados', async ({ page }) => {
   await openBooking(page)
-  await expect(calendarDay(page, 'domingo,? 20 de diciembre')).toHaveAttribute('aria-disabled', 'true')
-  await expect(calendarDay(page, 'domingo,? 13 de diciembre')).toHaveAttribute('aria-disabled', 'true')
-  await calendarDay(page, 'lunes,? 14 de diciembre').focus()
+  const calendar = await readAvailability(page)
+  const today = page.locator('[aria-current="date"]')
+  await expect(today).toHaveAttribute('aria-label', new RegExp(dayLabel(calendar.today)))
+  await today.focus()
   await page.keyboard.press('ArrowRight')
-  await expect(calendarDay(page, 'martes,? 15 de diciembre')).toBeFocused()
-  await page.getByRole('button', { name: 'Mes siguiente' }).click()
-  await expect(page.getByRole('heading', { name: 'Enero de 2027' })).toBeVisible()
-  await page.getByRole('button', { name: 'Mes siguiente' }).click()
-  await expect(page.getByRole('heading', { name: 'Febrero de 2027' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Mes siguiente' })).toBeDisabled()
-  await expect(calendarDay(page, 'viernes,? 12 de febrero')).toHaveAttribute('aria-disabled', 'true')
-  await page.getByRole('button', { name: 'Mes anterior' }).click()
-  await page.getByRole('button', { name: 'Mes anterior' }).click()
+  await expect(page.locator('.calendar-day:focus')).toHaveCount(1)
+  const nextMonth = page.getByRole('button', { name: 'Mes siguiente' })
+  for (let step = 0; step < 3 && await nextMonth.isEnabled(); step++) await nextMonth.click()
+  await expect(nextMonth).toBeDisabled()
+  const previousMonth = page.getByRole('button', { name: 'Mes anterior' })
+  for (let step = 0; step < 3 && await previousMonth.isEnabled(); step++) await previousMonth.click()
+  await expect(previousMonth).toBeDisabled()
 
-  await selectSlot(page)
+  const slot = await selectSlot(page)
   await page.getByRole('button', { name: 'Revisar y continuar' }).click()
   await expect(page.getByLabel('Nombre completo')).toBeFocused()
   await fillContact(page)
@@ -93,15 +117,16 @@ test('calendario, validación y retorno desde la muestra de pago con datos conse
   await expect(page.getByRole('radio', { name: /Yape MOCK/ })).toBeChecked()
   await expect(page.getByText('Plin')).toHaveCount(0)
   await expect(page.getByRole('region', { name: 'Pago de demostración' })).toContainText(/60[.,]00/)
-  await expect(page.getByRole('complementary', { name: 'Resumen de la cita' })).toContainText('09:00')
+  await expect(page.getByRole('complementary', { name: 'Resumen de la cita' })).toContainText(slot.time)
   await expect(page.locator('main')).not.toContainText(fake.name)
   expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0])
+  await cancelHold(page)
 })
 
 test('procesamiento y reintento local sin crear orden ni confirmar una cita', async ({ page }) => {
   const financialRequests: string[] = []
   page.on('request', request => {
-    if (['fetch', 'xhr'].includes(request.resourceType()) || !request.url().startsWith('http://127.0.0.1:42873/')) {
+    if (!request.url().startsWith('http://127.0.0.1:42873/') || (['fetch', 'xhr'].includes(request.resourceType()) && !request.url().includes('/api/commercial/'))) {
       financialRequests.push(request.url())
     }
   })
@@ -120,20 +145,22 @@ test('procesamiento y reintento local sin crear orden ni confirmar una cita', as
   }
   await expect(page).toHaveURL(/\/reservar\/pago$/)
   await expect(page.getByText('DEMO-0001')).toHaveCount(0)
+  const persisted = await page.request.get('/api/commercial/bookings').then(result => result.json())
+  expect(persisted.status).toBe('held')
   expect(financialRequests).toEqual([])
+  await cancelHold(page)
 })
 
 test('cancelación, limpieza del borrador y protección de acceso directo', async ({ page }) => {
   await openBooking(page)
   await selectSlot(page)
   await fillContact(page)
-  await page.getByRole('button', { name: 'Cancelar demostración' }).click()
+  await page.getByRole('button', { name: 'Cancelar reserva temporal' }).click()
   await expect(page.getByRole('dialog')).toBeVisible()
   await page.getByRole('button', { name: 'Seguir reservando' }).click()
-  await expect(page.getByRole('button', { name: 'Cancelar demostración' })).toBeFocused()
-  await page.getByRole('button', { name: 'Cancelar demostración' }).click()
-  await page.getByRole('button', { name: 'Cancelar reserva' }).click()
-  await expect(page).toHaveURL(/\/$/)
+  await expect(page.getByRole('button', { name: 'Cancelar reserva temporal' })).toBeFocused()
+  await cancelHold(page)
+  await expect(page).toHaveURL(/\/reservar$/)
   await openBooking(page)
   await selectSlot(page)
   await expect(page.getByLabel('Nombre completo')).toBeEmpty()
@@ -187,16 +214,83 @@ for (const [width, height] of [[390, 844], [768, 1024], [1440, 900]]) {
       await expect(page).toHaveURL(/\/reservar\/pago\?vista=paid$/)
     }
     expect(errors).toEqual([])
+    await cancelHold(page)
   })
 }
 
-test('build de producción excluye el checkout de prueba y bloquea sus muestras', async ({ page }) => {
-  await openBooking(page, 'http://127.0.0.1:42875')
+test('recarga recupera la reserva y conserva el vencimiento', async ({ page }) => {
+  await openBooking(page)
   await selectSlot(page)
   await fillContact(page)
-  await expect(page.getByText(/estará disponible cuando se conecte al backend/)).toBeVisible()
+  await expect(page.getByText('Reserva temporal activa.')).toBeVisible()
+  const previous = await page.request.get('/api/commercial/bookings').then(result => result.json())
+  await page.reload()
+  await expect(page.getByText('Recuperamos tu reserva temporal.')).toBeVisible()
+  await expect(page.getByRole('complementary', { name: 'Resumen de la cita' })).toContainText(previous.time)
+  const current = await page.request.get('/api/commercial/bookings').then(result => result.json())
+  expect([current.id, current.reference, current.expiresAt]).toEqual([previous.id, previous.reference, previous.expiresAt])
+  await cancelHold(page)
+})
+
+test('reintento tras perder la respuesta usa la misma clave y recupera la reserva', async ({ page }) => {
+  await openBooking(page)
+  await selectSlot(page)
+  const keys: string[] = []
+  await page.route('**/api/commercial/bookings', async route => {
+    if (route.request().method() !== 'POST') return route.continue()
+    keys.push(route.request().headers()['idempotency-key'])
+    if (keys.length === 1) {
+      const committed = await route.fetch({ headers: { ...route.request().headers(), origin: 'http://127.0.0.1:42873' } })
+      expect(committed.ok()).toBeTruthy()
+      await route.abort()
+    } else await route.continue()
+  })
+  await fillContact(page)
+  await expect(page.getByRole('alert')).toContainText('No pudimos conectar')
+  const committed = await page.request.get('/api/commercial/bookings').then(result => result.json())
+  await page.getByRole('button', { name: 'Revisar y continuar' }).click()
+  await expect(page.getByText('Reserva temporal activa.')).toBeVisible()
+  expect(keys).toHaveLength(2)
+  expect(keys[1]).toBe(keys[0])
+  const recovered = await page.request.get('/api/commercial/bookings').then(result => result.json())
+  expect(recovered.id).toBe(committed.id)
+  await cancelHold(page)
+})
+
+test('producción no arranca autenticación sintética ni muestra fixtures de pago', async ({ page }) => {
+  const origin = 'http://127.0.0.1:42875'
+  await page.goto(origin + '/reservar/pago?vista=paid')
+  await expect(page.getByText('No pudimos conectar con la agenda. Intenta de nuevo.')).toBeVisible()
   await expect(page.getByRole('radio', { name: /MOCK/ })).toHaveCount(0)
   await expect(page.getByText('Muestras visuales locales')).toHaveCount(0)
-  await page.goto('http://127.0.0.1:42875/reservar/pago?vista=paid')
-  await expect(page).toHaveURL(/\/reservar$/)
+  const session = await page.request.get(origin + '/api/commercial/session')
+  expect(session.headers()['set-cookie']).toBeUndefined()
+  expect(session.headers()['content-type']).not.toContain('application/json')
+})
+
+test('si otro comprador toma la franja, la agenda vuelve a mostrarla ocupada', async ({ page, browser }) => {
+  await openBooking(page)
+  const selected = await selectSlot(page)
+  const other = await browser.newContext({ baseURL: 'http://127.0.0.1:42873' })
+  try {
+    const session = await other.request.get('/api/commercial/session')
+    expect(session.ok()).toBeTruthy()
+    const headers = { origin: 'http://127.0.0.1:42873' }
+    const response = await other.request.post('/api/commercial/bookings', {
+      headers: { ...headers, 'idempotency-key': crypto.randomUUID() },
+      data: { serviceId: 'individual-online', professionalId, date: selected.date, time: selected.time },
+    })
+    expect(response.ok()).toBeTruthy()
+    const booking = await response.json()
+    try {
+      await fillContact(page)
+      await expect(page.getByRole('alert')).toContainText('Ese horario dejó de estar disponible')
+      await expect(page).toHaveURL(/\/reservar$/)
+      await expect(page.getByRole('button', { name: `${selected.time} Ocupado` })).toBeDisabled()
+    } finally {
+      await other.request.post(`/api/commercial/bookings/${booking.id}/cancel`, { headers })
+    }
+  } finally {
+    await other.close()
+  }
 })

@@ -228,6 +228,9 @@ dialog::backdrop { background: var(--overlay); }
 input[type="radio"], input[type="checkbox"] { accent-color: var(--plum); width: 1.15rem; height: 1.15rem; flex: none; }
 .form-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .6rem; margin-top: 1.4rem; }
 .cancel-button { margin-top: 1.12rem; }
+.hold-status { padding: .8rem 1rem; margin-bottom: 1rem; border: 1px solid var(--line); border-radius: .65rem; color: var(--plum); background: var(--lilac-wash); }
+.hold-status p { margin: 0; }
+.hold-status strong { font-variant-numeric: tabular-nums; }
 .booking-payment > .demo-notice { margin-top: 0; }
 .psico-checkout {
   --kp-accent: var(--plum);

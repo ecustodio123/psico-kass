@@ -7,7 +7,12 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "db:start": "sh scripts/commercial-db.sh start",
+    "db:stop": "sh scripts/commercial-db.sh stop",
+    "db:status": "sh scripts/commercial-db.sh status",
+    "api:local": "node --env-file=.env.psico.local --disable-warning=ExperimentalWarning server/local.ts",
+    "test:backend": "node --env-file=.env.psico.local --test tests/integration/commercial.test.mjs"
   },
   "type": "module",
   "engines": {
@@ -20,6 +25,7 @@
     "@kafka-pay/react": "file:vendor/kafka-pay/kafka-pay-react-0.3.0.tgz",
     "date-fns": "^4.4.0",
     "lucide-react": "^1.89.0",
+    "postgres": "3.4.8",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router-dom": "^7.18.7"

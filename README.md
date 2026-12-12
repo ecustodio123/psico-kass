@@ -8,12 +8,16 @@ Usa Node.js 22.12 o posterior y npm. Copia los dos tarballs privados verificados
 
 ```sh
 npm ci
-npm run dev -- --host 127.0.0.1 --port 43871 --strictPort
+npm run db:start
+npm run api:local
 ```
+
+En otra terminal, ejecuta `npm run dev -- --host 127.0.0.1 --port 43871 --strictPort` y abre [la agenda local](http://127.0.0.1:43871/reservar). Consulta la [guía de la agenda comercial](docs/AGENDA-COMERCIAL.md) para migraciones, seguridad y comandos de parada.
 
 Para validar y previsualizar la compilación de producción:
 
 ```sh
+npm run test:backend
 npm test
 npm run build
 npx playwright install chromium
@@ -37,7 +41,8 @@ La etiqueta `noindex, nofollow` está activada de forma predeterminada. `robots.
 | `src/config` | Marca, profesional, fotos, servicios y disponibilidad. |
 | `src/content` | Contenido editorial, metodología, preguntas y recursos educativos. |
 | `src/components` | Navegación, pie de página y componentes reutilizables. |
-| `src/booking` | Calendario, formularios, estado en memoria, checkout local y repositorio mock anterior para regresión. |
+| `src/booking` | Calendario, formularios, estado en memoria, cliente de agenda, formulario y checkout visual local. |
+| `server`, `supabase/migrations` | API comercial y esquema de PostgreSQL. |
 | `src/styles` | Estilos responsive, fuentes locales y tokens. |
 | `public` | Fotos optimizadas, licencias y configuración estática de Cloudflare Pages. |
 
@@ -45,12 +50,12 @@ Consulta [CUSTOMIZATION.md](CUSTOMIZATION.md) para adaptar la marca y los horari
 
 ## Probar las reservas
 
-La sesión individual de demostración dura 50 minutos, tiene 10 minutos de descanso y cuesta S/ 60.00 como referencia. El calendario ofrece 60 días contando el día actual y exige un mínimo de dos horas de anticipación. La disponibilidad se calcula con la hora de Lima y combina el horario semanal con excepciones y ocupaciones ficticias deterministas.
+La sesión individual de demostración dura 50 minutos, tiene 10 minutos de descanso y cuesta S/ 60.00 como referencia. El calendario ofrece 60 días contando el día actual y exige un mínimo de dos horas de anticipación. PostgreSQL calcula la disponibilidad con la hora de Lima, el horario semanal, las excepciones sintéticas y las reservas activas. La reserva temporal vence a los 10 minutos y puede recuperarse al recargar.
 
 En el formulario puedes usar datos como `María Ejemplo`, `maria@example.test` y `900000000`. En desarrollo por loopback, el checkout muestra Tarjeta MOCK y Yape MOCK. Puedes abrir **Muestras visuales locales** para revisar los estados financieros de prueba. El checkout actual no confirma citas. Los datos de contacto se eliminan al cancelar, salir del flujo o recargar la página.
 
 ## Antes de una versión comercial
 
-La aplicación funciona en el navegador. Reservas, pagos y códigos son ficticios. El precio, la duración, la disponibilidad, la biografía y las áreas de acompañamiento requieren revisión profesional. La colegiatura fue proporcionada para el contenido de la demo y está pendiente de validación. El logotipo tipográfico y los retratos suministrados pueden actualizarse por configuración.
+La demostración guarda reservas temporales en PostgreSQL local con una identidad sintética. Los estados financieros siguen siendo muestras visuales. El precio, la duración, la disponibilidad, la biografía y las áreas de acompañamiento requieren revisión profesional. La colegiatura fue proporcionada para el contenido de la demo y está pendiente de validación. El logotipo tipográfico y los retratos suministrados pueden actualizarse por configuración.
 
-Para operar con pacientes reales se requiere una revisión de los requisitos peruanos aplicables y un backend transaccional. PSICO-3 prepara la persistencia comercial y PSICO-4 conecta las órdenes y la confirmación de pagos desde el servidor.
+Para operar con pacientes reales se requiere una revisión de los requisitos peruanos aplicables y un backend transaccional. PSICO-4 conectará las órdenes y la confirmación de pagos desde el servidor.

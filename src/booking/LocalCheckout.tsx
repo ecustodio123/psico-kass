@@ -3,10 +3,8 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { createMoney, type CheckoutMethod, type MerchantCheckout, type MerchantPaymentState } from '@kafka-pay/core'
 import KafkaCheckout from './KafkaCheckout'
 
-const total = createMoney('PEN', 6_000)
 const zero = createMoney('PEN', 0)
-const summary = { subtotal: total, discountTotal: zero, additionalChargeTotal: zero, total }
-const methods = (['card', 'yape'] as const).map(method => ({
+const makeMethods = (amountMinor: number) => (['card', 'yape'] as const).map(method => ({
   method,
   available: true,
   capabilities: {
@@ -16,8 +14,8 @@ const methods = (['card', 'yape'] as const).map(method => ({
     confirmation: method === 'card' ? 'capture' : 'wallet_settlement',
     interaction: 'simulate_authorization',
     currencies: ['PEN'],
-    minimum: 6_000,
-    maximum: 6_000,
+    minimum: amountMinor,
+    maximum: amountMinor,
     threeDS: false,
     deferredCapture: false,
     financialCancellation: false,
@@ -34,8 +32,11 @@ const samples = [
   { state: 'paid', label: 'Pago confirmado simulado' },
 ] as const satisfies ReadonlyArray<{ state: MerchantPaymentState; label: string }>
 
-function CheckoutSample({ initialState, readOnly }: { initialState: MerchantPaymentState; readOnly: boolean }) {
+function CheckoutSample({ initialState, readOnly, amountMinor }: { initialState: MerchantPaymentState; readOnly: boolean; amountMinor: number }) {
   const [state, setState] = useState(initialState)
+  const total = createMoney('PEN', amountMinor)
+  const summary = { subtotal: total, discountTotal: zero, additionalChargeTotal: zero, total }
+  const methods = makeMethods(amountMinor)
   const checkout: MerchantCheckout = {
     orderId: 'psico-kass-local-sample', state, summary,
     methods: readOnly && state === 'declined'
@@ -61,8 +62,8 @@ function CheckoutSample({ initialState, readOnly }: { initialState: MerchantPaym
   </>
 }
 
-export default function LocalCheckout() {
+export default function LocalCheckout({ amountMinor }: { amountMinor: number }) {
   const [query] = useSearchParams()
   const sample = samples.find(({ state }) => state === query.get('vista'))
-  return <CheckoutSample key={sample?.state ?? 'ready'} initialState={sample?.state ?? 'ready'} readOnly={Boolean(sample)} />
+  return <CheckoutSample key={sample?.state ?? 'ready'} initialState={sample?.state ?? 'ready'} readOnly={Boolean(sample)} amountMinor={amountMinor} />
 }

@@ -6,3 +6,7 @@ test-results/
 
 # Artefactos privados de Kafka Pay
 /vendor/kafka-pay/*.tgz
+
+# Credenciales generadas para PostgreSQL local
+/.env.psico.local
+/supabase/.temp/

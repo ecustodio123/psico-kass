@@ -125,4 +125,4 @@ Para actualizar, verificar el manifiesto nuevo y sustituir ambos paquetes juntos
 
 ## Siguiente bloque
 
-PSICO-3 incorpora el catálogo y precio autorizados, la disponibilidad transaccional y el hold comercial inicial de 10 minutos sujeto a validación. Mantener 50 minutos de consulta, 10 de descanso y America/Lima. PSICO-4 reemplaza las muestras por una lectura autorizada de Hosted Demo. La recuperación comercial autónoma tras expirar la sesión pertenece al proyecto Kafka Pay.
+PSICO-3 implementa el catálogo y precio autorizados, la disponibilidad transaccional y el hold comercial de 10 minutos. Consulta la [guía de la agenda comercial](AGENDA-COMERCIAL.md). Mantener 50 minutos de consulta, 10 de descanso y America/Lima. PSICO-4 reemplaza las muestras por una lectura autorizada de Hosted Demo. La recuperación comercial autónoma tras expirar la sesión pertenece al proyecto Kafka Pay.

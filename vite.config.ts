@@ -13,6 +13,8 @@ export default defineConfig({
         .replaceAll('%SITE_IMAGE%', site.professional.photos.hero.src)
     },
   }],
+  server: { proxy: { '/api/commercial': { target: 'http://127.0.0.1:43919', changeOrigin: false } } },
+  preview: { proxy: {} },
   build: {
     rollupOptions: {
       output: {
