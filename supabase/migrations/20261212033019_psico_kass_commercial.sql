@@ -297,6 +297,8 @@ begin
 end
 $$;
 
+-- The managed admin is not a superuser. Delegate ownership only during installation.
+grant psico_kass_engine to current_user with inherit true, set true;
 alter function psico_kass.catalog() owner to psico_kass_engine;
 alter function psico_kass.slots(text, uuid, timestamptz, date) owner to psico_kass_engine;
 alter function psico_kass.availability(text, uuid) owner to psico_kass_engine;
@@ -309,4 +311,5 @@ revoke all on all functions in schema psico_kass from public;
 grant execute on function psico_kass.catalog(), psico_kass.availability(text, uuid),
   psico_kass.booking_view(uuid, uuid), psico_kass.create_hold(uuid, uuid, text, uuid, date, time, integer),
   psico_kass.cancel_hold(uuid, uuid) to psico_kass_runtime;
+grant psico_kass_engine to current_user with inherit false, set false;
 commit;

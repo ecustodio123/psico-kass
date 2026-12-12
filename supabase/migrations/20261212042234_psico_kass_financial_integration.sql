@@ -62,11 +62,15 @@ grant insert (booking_id,version,professional_id,starts_at,ends_at,busy_until,ex
 grant insert (booking_id,allocation_version,request_key,method,scenario,previous_attempt_id) on psico_kass.payment_intents to psico_kass_finance;
 grant update (phase,interaction_id,attempt_id) on psico_kass.payment_intents to psico_kass_finance;
 
+-- Transfer the new function and replace the existing engine functions as the managed admin.
+grant psico_kass_engine to current_user with inherit true, set true;
+grant create on schema psico_kass to psico_kass_engine;
 create function psico_kass.release_due(p_professional uuid) returns void
 language sql security definer set search_path=pg_catalog as $$
   select psico_kass.expire_holds(p_professional,clock_timestamp())
 $$;
 alter function psico_kass.release_due(uuid) owner to psico_kass_engine;
+revoke create on schema psico_kass from psico_kass_engine;
 revoke all on function psico_kass.release_due(uuid) from public;
 grant execute on function psico_kass.release_due(uuid), psico_kass.availability(text,uuid) to psico_kass_finance;
 
@@ -108,4 +112,5 @@ language sql stable security definer set search_path = pg_catalog as $$
   order by (b.status = 'held' and a.expires_at > statement_timestamp()) desc, b.created_at desc, b.id
   limit 1
 $$;
+grant psico_kass_engine to current_user with inherit false, set false;
 commit;

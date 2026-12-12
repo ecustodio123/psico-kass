@@ -1,7 +1,10 @@
 import type { CheckoutMethod, HostedDemoConfirmation } from '@kafka-pay/core'
-import type { Sql, TransactionSql } from 'postgres'
+import type { ParameterOrFragment, PendingQuery, Row, Sql } from 'postgres'
 
-type Transaction = TransactionSql & Sql
+// postgres omits the tagged call signature from its TransactionSql declaration.
+type Transaction = <T extends readonly (object | undefined)[] = Row[]>(
+  template: TemplateStringsArray, ...parameters: readonly ParameterOrFragment<never>[]
+) => PendingQuery<T>
 
 export interface Actor { subject: string; role: 'buyer' | 'presenter' }
 export interface Scope { installation: string; merchant: string; group: string }
@@ -68,7 +71,7 @@ export function verifyEvidence(row: Obligation, proof: HostedDemoConfirmation) {
 export function financeStore(sql: Sql, scope: Scope) {
   function withActor<T>(actor: Actor, work: (tx: Transaction) => Promise<T>) {
     return sql.begin(async transaction => {
-      const tx = transaction as Transaction
+      const tx = transaction as unknown as Transaction
       await tx`select set_config('psico_kass.subject',${actor.role === 'buyer' ? actor.subject : ''},true),
         set_config('psico_kass.group',${actor.role === 'presenter' ? scope.group : ''},true)`
       return work(tx)

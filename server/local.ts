@@ -1,9 +1,7 @@
 import { createServer } from 'node:http'
 import postgres from 'postgres'
-import { commercialHandler, json, maxBodyBytes, uuid } from './commercial.ts'
-import { commercialRepository } from './repository.ts'
-import { hostedDemo } from './hosted-demo.ts'
-import { financeStore } from './finance-store.ts'
+import { json, maxBodyBytes, uuid } from './commercial.ts'
+import { bookingApi } from './booking-api.ts'
 
 const port = Number(process.env.PSICO_API_PORT ?? 43919)
 const databasePort = Number(process.env.PSICO_DB_PORT ?? 55493)
@@ -34,14 +32,10 @@ const financeSql = postgres({
   host: '127.0.0.1', port: databasePort, database: 'postgres', username: 'psico_kass_finance',
   password: financePassword, max: 4, prepare: false, connect_timeout: 4, onnotice: () => {},
 })
-const demo = hostedDemo(financeStore(financeSql, scope), bridge, `${recoveryId}.${recoverySecret}`)
-const agenda = commercialHandler(commercialRepository(sql, holdMinutes), {
-  async subject(request) {
-    const identity = await demo.identity(request)
-    return identity?.actor.role === 'buyer' ? identity.actor.subject : null
-  },
+const handle = bookingApi(sql, financeSql, {
+  holdMinutes, scope, bridge, bearer: `${recoveryId}.${recoverySecret}`,
+  origin: 'http://127.0.0.1:43871', edge: 'http://127.0.0.1:43921/functions/v1',
 })
-const handle = (request: Request) => demo.handle(request, agenda)
 
 const allowedPorts = new Set([port, 43871, 42873, 5173])
 function isLoopbackOrigin(origin: string) {

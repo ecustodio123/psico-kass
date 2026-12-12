@@ -1,22 +1,31 @@
-import { createHash } from 'node:crypto'
 import { isHostedDemoConfirmation, merchantApiVersion, type CheckoutMethod, type HostedDemoConfirmation, type MerchantCheckout, type MerchantOrderAuthorization } from '@kafka-pay/core'
 import { json, uuid } from './commercial.ts'
 import { FinanceError, financeStore, verifyEvidence, type Actor, type Obligation, type Scenario } from './finance-store.ts'
 
-const origin = 'http://127.0.0.1:43871'
-const edge = 'http://127.0.0.1:43921/functions/v1'
-const cookieName = 'kp-demo-local'
 const secret = /^[a-f0-9]{64}$/
 const scenarios: readonly Scenario[] = ['success', 'rejected', 'unknown', 'pending', 'lost']
-const digest = (value: string) => createHash('sha256').update(value).digest('hex')
-const cookieValue = (value: string, age: number) => `${cookieName}=${value}; Path=/api/commercial; HttpOnly; SameSite=Strict; Max-Age=${age}`
+async function digest(value: string) {
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))
+  return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('')
+}
 const requiredId = (value: unknown) => {
   if (typeof value !== 'string' || !uuid.test(value)) throw new FinanceError('edge_protocol_error', 502)
   return value.toLowerCase()
 }
 const exact = (value: Record<string, unknown>, keys: string[]) => Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key))
 
-export function hostedDemo(store: ReturnType<typeof financeStore>, bridge: string, bearer: string) {
+export function hostedDemo(store: ReturnType<typeof financeStore>, configuration: {
+  origin: string
+  edge: string
+  bridge: string
+  bearer: string
+}) {
+  const { origin, edge, bridge, bearer } = configuration
+  const secure = new URL(origin).protocol === 'https:'
+  const cookieName = secure ? '__Host-kp-demo' : 'kp-demo-local'
+  const cookieScope = secure ? 'Path=/; Secure' : 'Path=/api/commercial'
+  const cookieValue = (value: string, age: number) =>
+    `${cookieName}=${value}; ${cookieScope}; HttpOnly; SameSite=Strict; Max-Age=${age}`
   const identityRequests = new WeakMap<Request, Promise<{ actor: Actor; token: string } | null>>()
   const observations = new Map<string, { at: number; pending: boolean; result: Promise<HostedDemoConfirmation | null> }>()
   let retryAt = 0
@@ -200,7 +209,7 @@ export function hostedDemo(store: ReturnType<typeof financeStore>, bridge: strin
       if (path === '/api/commercial/redeem' && post) {
         const input = await postBody(request)
         if (!exact(input, ['invite']) || typeof input.invite !== 'string' || !secret.test(input.invite)) throw new FinanceError('invalid_invite', 400)
-        const hash = digest(input.invite)
+        const hash = await digest(input.invite)
         if (!await store.canRedeem(hash)) throw new FinanceError('invalid_invite', 401)
         const result = await upstream('/v1/redeem', undefined, { invite: input.invite })
         if (typeof result.token !== 'string' || !secret.test(result.token)) throw new FinanceError('edge_protocol_error', 502)
@@ -254,7 +263,7 @@ export function hostedDemo(store: ReturnType<typeof financeStore>, bridge: strin
         if (route === 'invites' && post) {
           const result = await upstream('/v1/invites', token, {})
           if (typeof result.invite !== 'string' || !secret.test(result.invite)) throw new FinanceError('edge_protocol_error', 502)
-          await store.issue(digest(result.invite))
+          await store.issue(await digest(result.invite))
           return json({ invite: result.invite })
         }
         if (route === 'bookings' && request.method === 'GET') return json(await store.list(actor))
