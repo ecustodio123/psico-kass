@@ -5,8 +5,11 @@ interface Environment {
 
 const origin = 'https://psico-kass.pages.dev'
 const upstream = 'https://gazyuzfdmzckxpatuxcq.supabase.co/functions/v1/psico-commercial'
-const allowed = ['content-type', 'idempotency-key', 'cookie', 'origin']
-const responseHeaders = ['content-type', 'retry-after', 'set-cookie', 'www-authenticate']
+const allowed = ['content-type', 'idempotency-key', 'origin']
+const responseHeaders = ['content-type', 'retry-after', 'www-authenticate']
+const cookieName = '__Host-kp-demo'
+const incomingSession = /(?:^|;\s*)__Host-kp-demo=([a-f0-9]{64})(?=;|$)/
+const outgoingSession = /^__Host-kp-demo=([a-f0-9]{64}|)(?=;|$)/
 function error(name: string, status: number) {
   return Response.json({ error: name }, { status, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } })
 }
@@ -25,6 +28,9 @@ export async function onRequest({ request, env }: { request: Request; env: Envir
     const value = request.headers.get(key)
     if (value) headers.set(key, value)
   }
+  const session = incomingSession.exec(request.headers.get('cookie') ?? '')
+  if (session) headers.set('cookie', `${cookieName}=${session[1]}`)
+
   try {
     const response = await fetch(upstream + url.pathname + url.search, {
       method: request.method, headers, body: request.body, redirect: 'manual',
@@ -35,6 +41,15 @@ export async function onRequest({ request, env }: { request: Request; env: Envir
     for (const key of responseHeaders) {
       const value = response.headers.get(key)
       if (value) forwarded.set(key, value)
+    }
+    // Workers exposes getAll for Set-Cookie. Reading with get may fold unrelated
+    // gateway cookies into the __Host cookie and cause the browser to reject it.
+    const upstreamHeaders = response.headers as Headers & { getAll?: (name: string) => string[] }
+    const cookies = upstreamHeaders.getAll?.('Set-Cookie') ?? upstreamHeaders.getSetCookie()
+    const updatedSession = cookies.map(cookie => outgoingSession.exec(cookie)).find(Boolean)
+    if (updatedSession) {
+      const value = updatedSession[1]
+      forwarded.set('set-cookie', `${cookieName}=${value}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${value ? 3600 : 0}`)
     }
     return new Response(response.body, { status: response.status, headers: forwarded })
   } catch {

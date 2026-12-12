@@ -53,23 +53,26 @@ describe('fachada Pages de Psico Kass', () => {
   const env = { PSICO_COMMERCIAL_URL: upstream, PSICO_FACADE_KEY: facade }
 
   test('solo reenvía al proyecto fijo y conserva idempotencia y control de caché', async () => {
-    const proxy = vi.fn(async (_url: string, _init: RequestInit) => Response.json({ ok: true }, { headers: {
-      'set-cookie': '__Host-kp-demo=fixture; Path=/; Secure; HttpOnly; SameSite=Strict',
-      'retry-after': '5',
-      'x-private-test': 'fixture',
-    } }))
+    const session = 'd'.repeat(64)
+    const upstreamHeaders = new Headers({ 'retry-after': '5', 'x-private-test': 'fixture' })
+    upstreamHeaders.append('set-cookie', '__cf_bm=fixture; Domain=.supabase.co; Expires=Fri, 11 Dec 2026 00:00:00 GMT')
+    upstreamHeaders.append('set-cookie', `__Host-kp-demo=${session}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=3600`)
+    const proxy = vi.fn(async (_url: string, _init: RequestInit) => Response.json({ ok: true }, { headers: upstreamHeaders }))
     vi.stubGlobal('fetch', proxy)
     const path = '/api/commercial/bookings?view=psico'
     const response = await onRequest({ env, request: new Request(origin + path, {
-      method: 'POST', headers: { origin, 'idempotency-key': sampleId, authorization: 'Bearer attacker' },
+      method: 'POST', headers: { origin, 'idempotency-key': sampleId, authorization: 'Bearer attacker', cookie: `__cf_bm=fixture; __Host-kp-demo=${session}` },
     }) })
     expect(proxy).toHaveBeenCalledWith(upstream + path, expect.objectContaining({ method: 'POST', redirect: 'manual' }))
     const forwarded = proxy.mock.calls[0][1].headers as Headers
     expect(forwarded.get('authorization')).toBe('Bearer ' + facade)
     expect(forwarded.get('idempotency-key')).toBe(sampleId)
+    expect(forwarded.get('cookie')).toBe(`__Host-kp-demo=${session}`)
     expect(response.headers.get('cache-control')).toBe('no-store')
     expect(response.headers.get('retry-after')).toBe('5')
-    expect(response.headers.get('set-cookie')).toContain('HttpOnly')
+    expect(response.headers.getSetCookie()).toEqual([
+      `__Host-kp-demo=${session}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=3600`,
+    ])
     expect(response.headers.has('x-private-test')).toBe(false)
   })
 
