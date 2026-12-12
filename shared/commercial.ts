@@ -43,7 +43,10 @@ export interface CommercialBooking {
   id: string
   reference: string
   version: number
-  status: 'held' | 'expired' | 'cancelled' | 'confirmed' | 'paid_pending_resolution'
+  status: 'held' | 'expired' | 'cancelled' | 'confirmed' | 'paid_pending_resolution' | 'refunded'
+  financialBlocked: boolean
+  confirmationReference: string | null
+  refundStatus: string | null
   serverNow: string
   expiresAt: string
   startsAt: string

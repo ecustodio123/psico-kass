@@ -11,11 +11,11 @@ export default function KafkaCheckout({ checkout, onPay }: {
     card: 'Tarjeta MOCK',
     yape: 'Yape MOCK',
     available: checkout.state === 'ready' || checkout.state === 'declined' ? 'Disponible' : 'Selección bloqueada',
-    pay: 'Probar pago local',
-    busy: 'Procesando muestra local',
-    processing: 'Procesando muestra local',
-    unknown: 'Resultado desconocido. Métodos bloqueados.',
-    declined: 'Pago rechazado en la muestra local',
+    pay: 'Confirmar pago MOCK',
+    busy: 'Procesando pago simulado',
+    processing: 'Procesando pago simulado',
+    unknown: 'Pago pendiente de verificación. Métodos bloqueados.',
+    declined: 'Pago rechazado',
     paid: 'Pago confirmado simulado',
   }} />
 }

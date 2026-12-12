@@ -4,18 +4,24 @@ import { CommercialError, commercial } from './commercial-api'
 
 const connectionMessage = 'No pudimos conectar con la agenda. Intenta de nuevo.'
 
-export function useCommercialBooking() {
+export function useCommercialBooking(requestedId: string | null) {
   const [catalog, setCatalog] = useState<Catalog>()
   const [observed, setObserved] = useState<{ booking: CommercialBooking; at: number }>()
   const [error, setError] = useState('')
+  const [role, setRole] = useState<'buyer' | 'presenter'>()
+  const [needsInvite, setNeedsInvite] = useState(false)
   const [loading, setLoading] = useState(true)
+  const [loadedId, setLoadedId] = useState<string | null>()
   const [recovered, setRecovered] = useState(false)
   const [busy, setBusy] = useState(false)
   const [tick, setTick] = useState(() => performance.now())
   const booking = observed?.booking
   const writePending = useRef(false)
   const holdOperation = useRef<{ payload: string; key: string } | undefined>(undefined)
-  const bootRequest = useRef<Promise<{ catalog: Catalog; latest: CommercialBooking | null }> | undefined>(undefined)
+  const bootRequest = useRef<{
+    id: string | null
+    task: Promise<{ catalog: Catalog | null; latest: CommercialBooking | null; role: 'buyer' | 'presenter' }>
+  } | undefined>(undefined)
 
   function record(next: CommercialBooking) {
     const at = performance.now()
@@ -26,27 +32,45 @@ export function useCommercialBooking() {
   const load = useCallback(async (active: () => boolean = () => true) => {
     setLoading(true)
     setError('')
-    // Coalesce duplicate initial effects so only one local cookie is issued.
-    const pending = bootRequest.current ??= (async () => {
-      await commercial.session()
-      const [services, professionals, latest] = await Promise.all([commercial.services(), commercial.professionals(), commercial.latest()])
-      return { catalog: { services, professionals }, latest }
-    })()
+    if (!bootRequest.current || bootRequest.current.id !== requestedId) {
+      const task = (async () => {
+        const { role } = await commercial.session()
+        if (role === 'presenter') return { catalog: null, latest: null, role }
+        const selection = requestedId ? commercial.booking(encodeURIComponent(requestedId)).catch(error => {
+          if (error instanceof CommercialError && ['booking_not_found', 'invalid_request'].includes(error.code)) return null
+          throw error
+        }) : commercial.latest()
+        const [services, professionals, latest] = await Promise.all([commercial.services(), commercial.professionals(), selection])
+        return { catalog: { services, professionals }, latest, role }
+      })()
+      bootRequest.current = { id: requestedId, task }
+    }
+    const pending = bootRequest.current
     try {
-      const response = await pending
+      const response = await pending.task
       if (!active()) return
-      setCatalog(response.catalog)
-      if (response.latest) {
-        record(response.latest)
-        setRecovered(response.latest.status === 'held')
-      }
-    } catch {
-      if (active()) setError(connectionMessage)
+      setRole(response.role)
+      setNeedsInvite(false)
+      setCatalog(response.catalog ?? undefined)
+      if (response.latest) record(response.latest)
+      else setObserved(undefined)
+      setRecovered(response.latest?.status === 'held')
+    } catch (error) {
+      if (!active()) return
+      if (error instanceof CommercialError && error.code === 'authentication_required') {
+        setRole(undefined)
+        setCatalog(undefined)
+        setObserved(undefined)
+        setNeedsInvite(true)
+      } else setError(connectionMessage)
     } finally {
       if (bootRequest.current === pending) bootRequest.current = undefined
-      if (active()) setLoading(false)
+      if (active()) {
+        setLoadedId(requestedId)
+        setLoading(false)
+      }
     }
-  }, [])
+  }, [requestedId])
 
   useEffect(() => {
     let active = true
@@ -54,7 +78,8 @@ export function useCommercialBooking() {
     return () => { active = false }
   }, [load])
 
-  const heldId = booking?.status === 'held' ? booking.id : undefined
+  const heldId = booking && (booking.status === 'held' || booking.financialBlocked &&
+    !['confirmed','refunded'].includes(booking.status)) ? booking.id : undefined
   useEffect(() => {
     if (!heldId) return
     let active = true
@@ -64,7 +89,7 @@ export function useCommercialBooking() {
         const next = await commercial.booking(heldId)
         if (!active || writePending.current) return
         const at = performance.now()
-        setObserved(current => current?.booking.id === heldId && current.booking.status === 'held' ? { booking: next, at } : current)
+        setObserved(current => current?.booking.id === heldId && current.booking.status !== 'cancelled' && current.booking.status !== 'confirmed' && current.booking.status !== 'refunded' ? { booking: next, at } : current)
         setTick(at)
         setError(message => message === connectionMessage ? '' : message)
       } catch (error) {
@@ -72,7 +97,9 @@ export function useCommercialBooking() {
         if (error instanceof CommercialError && ['booking_not_found', 'authentication_required'].includes(error.code)) {
           setObserved(current => current?.booking.id === heldId ? undefined : current)
           setRecovered(false)
-          setError('La sesión cambió. Vuelve a cargar la agenda.')
+          setRole(undefined)
+          setNeedsInvite(true)
+          setError('La sesión terminó. Usa una invitación nueva para entrar.')
         } else setError(connectionMessage)
       }
     }, 4000)
@@ -115,8 +142,8 @@ export function useCommercialBooking() {
       record(await commercial.cancel(booking.id))
       setRecovered(false)
       return true
-    } catch {
-      setError(connectionMessage)
+    } catch (error) {
+      setError(error instanceof CommercialError && error.code === 'booking_not_cancellable' ? 'El pago aún está en revisión. La reserva no se puede cancelar en este momento.' : connectionMessage)
       return false
     } finally {
       writePending.current = false
@@ -124,7 +151,21 @@ export function useCommercialBooking() {
     }
   }
 
-  return { catalog, booking, error, setError, loading, recovered, busy, remaining, load, hold, cancel }
+  const refreshBooking = useCallback(async (id: string) => {
+    try {
+      const next = await commercial.booking(id)
+      const at = performance.now()
+      setObserved(current => current?.booking.id === id && !['confirmed','refunded','cancelled'].includes(current.booking.status)
+        ? { booking: next, at } : current)
+      setTick(at)
+    } catch (error) {
+      if (error instanceof CommercialError && error.code === 'authentication_required') {
+        setRole(undefined)
+        setNeedsInvite(true)
+      } else setError(connectionMessage)
+    }
+  }, [])
+  return { catalog, role, needsInvite, booking, error, setError, loading: loading || loadedId !== requestedId, recovered, busy, remaining, load, hold, cancel, refreshBooking }
 }
 
 export function useCommercialAvailability(service: CommercialService | undefined) {

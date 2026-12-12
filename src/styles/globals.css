@@ -312,3 +312,14 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--plum); width: 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+.session-actions, .presenter-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .75rem;
+  margin-block: .75rem;
+}
+
+.session-actions { justify-content: flex-end; }
+.presenter-record { margin-block: 1rem; }
+.presenter-record code, .confirmation-reference code { overflow-wrap: anywhere; }

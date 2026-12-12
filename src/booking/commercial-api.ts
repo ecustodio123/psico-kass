@@ -1,7 +1,8 @@
+import type { CheckoutMethod, MerchantCheckout } from '@kafka-pay/core'
 import type { Availability, CommercialBooking, CommercialService, HoldRequest, Professional } from '../../shared/commercial'
 
 export class CommercialError extends Error {
-  constructor(readonly code: string) { super(code) }
+  constructor(readonly code: string, readonly status = 503) { super(code) }
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -9,7 +10,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     const response = await fetch(`/api/commercial${path}`, { ...init, cache: 'no-store', credentials: 'same-origin' })
     if (!response.headers.get('content-type')?.includes('application/json')) throw new CommercialError('unavailable')
     const data = await response.json()
-    if (!response.ok) throw new CommercialError(typeof data?.error === 'string' ? data.error : 'unavailable')
+    if (!response.ok) throw new CommercialError(typeof data?.error === 'string' ? data.error : 'unavailable', response.status)
     return data as T
   } catch (error) {
     if (error instanceof CommercialError) throw error
@@ -17,8 +18,30 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
 }
 
+export interface PresenterBooking {
+  id: string; reference: string; status: string; scenario: string; slot: string; financialBlocked: boolean
+  refundStatus: string | null; confirmationReference: string | null
+}
+export interface FinancialCheckout {
+  checkout: MerchantCheckout | null; blocked: boolean; status: string
+}
+const post = (data: object): RequestInit => ({
+  method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
+})
+
 export const commercial = {
-  session: () => request<{ active: boolean }>('/session'),
+  session: () => request<{ active: boolean; role: 'buyer' | 'presenter' }>('/session'),
+  redeem: (invite: string) => request<{ role: 'buyer' | 'presenter' }>('/redeem', post({ invite })),
+  logout: () => request('/logout', { method: 'POST' }),
+  checkout: (id: string) => request<FinancialCheckout>(`/bookings/${id}/checkout`),
+  pay: (id: string, method: CheckoutMethod, key: string) => request<{ accepted: boolean }>(`/bookings/${id}/pay`, {
+    ...post({ method }), headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
+  }),
+  invite: () => request<{ invite: string }>('/presenter/invites', { method: 'POST' }),
+  presenterBookings: () => request<PresenterBooking[]>('/presenter/bookings'),
+  presenterAction: (id: string, action: string, input?: object) => request<{
+    status?: string; observation?: { state: string; eligible: boolean; refunds: string } | null
+  }>(`/presenter/bookings/${id}/${action}`, input ? post(input) : { method: 'POST' }),
   services: () => request<CommercialService[]>('/services'),
   professionals: () => request<Professional[]>('/professionals'),
   availability: (service: CommercialService) => request<Availability>(

@@ -1,5 +1,7 @@
 # PSICO-3 · Agenda comercial local
 
+> Documento histórico de PSICO-3. La instalación y la operación actuales están en [Integración financiera local](INTEGRACION-FINANCIERA.md).
+
 Psico Kass conserva la portada, el calendario, el formulario y el resumen. El formulario valida datos de prueba en memoria y envía al servidor únicamente servicio, profesional, fecha y hora. PostgreSQL autoriza el precio, calcula la disponibilidad y conserva la reserva temporal. El checkout Kafka Pay 0.3.0 sigue siendo una muestra visual de desarrollo.
 
 ## Iniciar y detener

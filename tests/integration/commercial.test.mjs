@@ -3,15 +3,12 @@ import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
 import { request as httpRequest } from 'node:http'
 import test from 'node:test'
-import postgres from 'postgres'
+import { localAdmin, presenterCode } from '../support/demo.ts'
 
 const port = 43920
 const origin = `http://127.0.0.1:${port}`
 const base = `${origin}/api/commercial`
-const admin = postgres({
-  host: '127.0.0.1', port: Number(process.env.PSICO_DB_PORT ?? 55493), database: 'psico_kass',
-  username: 'postgres', password: process.env.PSICO_DB_ADMIN_PASSWORD, max: 2,
-})
+const admin = localAdmin()
 let backend
 async function start() {
   backend = spawn(process.execPath, ['server/local.ts'], {
@@ -43,12 +40,17 @@ async function api(path, cookie, { method = 'GET', data, key, sendOrigin = origi
   assert.equal(response.headers.get('cache-control'), 'no-store')
   return { status: response.status, body: await response.json(), headers: response.headers }
 }
-async function session() {
-  const result = await api('/session')
+async function redeem(invite) {
+  const result = await api('/redeem', undefined, { method: 'POST', data: { invite } })
   assert.equal(result.status, 200)
   const cookie = result.headers.get('set-cookie')
   assert.match(cookie, /HttpOnly; SameSite=Strict/)
   return cookie.split(';')[0]
+}
+async function session(presenter) {
+  const issued = await api('/presenter/invites', presenter, { method: 'POST' })
+  assert.equal(issued.status, 200)
+  return redeem(issued.body.invite)
 }
 const hold = (cookie, key, data) => api('/bookings', cookie, { method: 'POST', key, data })
 const cancel = (cookie, id) => api(`/bookings/${id}/cancel`, cookie, { method: 'POST' })
@@ -74,15 +76,22 @@ test('contrato comercial HTTP y PostgreSQL real', async t => {
   await start()
   const tracked = []
   try {
-    const buyer = await session()
-    const stranger = await session()
+    const presenter = await redeem(await presenterCode(admin))
+    const buyer = await session(presenter)
+    const stranger = await session(presenter)
     assert.equal((await api('/bookings')).status, 401)
     const [service] = (await api('/services', buyer)).body
     const [professional] = (await api('/professionals', buyer)).body
     const query = '/availability?' + new URLSearchParams({ serviceId: service.id, professionalId: professional.id })
     const available = async () => (await api(query, buyer)).body
     const calendar = await available()
-    const slot = calendar.slots.find(item => item.status === 'available' && item.date > calendar.today)
+    const slot = calendar.slots.find((item, index) => {
+      const next = calendar.slots[index + 1]
+      return item.status === 'available' && item.date > calendar.today && next?.status === 'available'
+        && item.date === next.date && Date.parse(`${next.date}T${next.time}:00-05:00`)
+          - Date.parse(`${item.date}T${item.time}:00-05:00`) === 60 * 60_000
+    })
+    assert.ok(slot, 'Se requieren dos horarios contiguos libres para probar la frontera')
     const original = { serviceId: service.id, professionalId: professional.id, date: slot.date, time: slot.time }
 
     await t.test('catálogo, calendario de Lima, anticipación, horizonte y excepciones', async () => {
@@ -109,7 +118,8 @@ test('contrato comercial HTTP y PostgreSQL real', async t => {
     let winner
     let record
     await t.test('10 compradores concurrentes, una sola reserva temporal y precio congelado', async () => {
-      const buyers = await Promise.all(Array.from({ length: 10 }, session))
+      const secondPresenter = await redeem(await presenterCode(admin))
+      const buyers = await Promise.all(Array.from({ length: 10 }, (_, index) => session(index < 5 ? presenter : secondPresenter)))
       const keys = buyers.map(() => crypto.randomUUID())
       const results = await Promise.all(buyers.map((cookie, i) => hold(cookie, keys[i], original)))
       assert.equal(results.filter(r => r.status === 200).length, 1)
@@ -217,7 +227,7 @@ test('contrato comercial HTTP y PostgreSQL real', async t => {
       }), { code: '42501' })
       const policies = await admin`select relrowsecurity, relforcerowsecurity from pg_class
         where relnamespace='psico_kass'::regnamespace and relkind='r'`
-      assert.equal(policies.length, 4)
+      assert.equal(policies.length, 6)
       assert.ok(policies.every(row => row.relrowsecurity && row.relforcerowsecurity))
       const rejected = spawnSync(process.execPath, ['server/local.ts'], {
         env: { ...process.env, NODE_ENV: 'production' }, encoding: 'utf8', timeout: 5000,

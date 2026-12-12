@@ -1,46 +1,47 @@
-import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
 import { createServer } from 'node:http'
 import postgres from 'postgres'
 import { commercialHandler, json, maxBodyBytes, uuid } from './commercial.ts'
 import { commercialRepository } from './repository.ts'
+import { hostedDemo } from './hosted-demo.ts'
+import { financeStore } from './finance-store.ts'
 
 const port = Number(process.env.PSICO_API_PORT ?? 43919)
 const databasePort = Number(process.env.PSICO_DB_PORT ?? 55493)
 const holdMinutes = Number(process.env.PSICO_HOLD_MINUTES ?? 10)
-const key = process.env.PSICO_SESSION_KEY ?? ''
+const bridge = process.env.KAFKA_DEMO_BRIDGE_KEY ?? ''
+const financePassword = process.env.PSICO_FINANCE_PASSWORD ?? ''
+const recoveryId = process.env.PSICO_KAFKA_RECOVERY_ID ?? ''
+const recoverySecret = process.env.PSICO_KAFKA_RECOVERY_SECRET ?? ''
+const scope = {
+  installation: process.env.PSICO_KAFKA_INSTALLATION ?? '',
+  merchant: process.env.PSICO_KAFKA_MERCHANT ?? '',
+  group: process.env.PSICO_KAFKA_GROUP ?? '',
+}
 const password = process.env.PSICO_DB_RUNTIME_PASSWORD ?? ''
 const validPort = (value: number) => Number.isInteger(value) && value >= 1024 && value <= 65535
 if (process.env.PSICO_ENABLE_LOCAL_DEMO !== '1' || process.env.NODE_ENV === 'production'
-  || process.env.DENO_DEPLOYMENT_ID || process.env.SUPABASE_URL || !/^[a-f0-9]{64}$/.test(key) || !password
+  || process.env.DENO_DEPLOYMENT_ID || process.env.SUPABASE_URL || ![bridge, financePassword, recoverySecret].every(value => /^[a-f0-9]{64}$/.test(value)) || !password
+  || ![recoveryId, scope.installation, scope.merchant, scope.group].every(value => uuid.test(value))
   || !validPort(port) || !validPort(databasePort) || !Number.isInteger(holdMinutes) || holdMinutes < 1 || holdMinutes > 120) {
   throw new Error('Servidor local desactivado o configuración inválida')
 }
 
 const sql = postgres({
-  host: '127.0.0.1', port: databasePort, database: 'psico_kass', username: 'psico_kass_runtime', password,
+  host: '127.0.0.1', port: databasePort, database: 'postgres', username: 'psico_kass_runtime', password,
   max: 6, prepare: false, connect_timeout: 4, onnotice: () => {},
 })
-const lifetime = 86_400
-const cookieName = 'psico-local-session'
-const sign = (data: string) => createHmac('sha256', Buffer.from(key, 'hex')).update(data).digest()
-
-function subject(request: Request) {
-  const cookie = request.headers.get('cookie')?.split(';').map(value => value.trim())
-    .find(value => value.startsWith(cookieName + '='))?.slice(cookieName.length + 1) ?? ''
-  const [id, expires, signature, ...extra] = cookie.split('.')
-  if (extra.length || !uuid.test(id) || !/^[0-9]{10,11}$/.test(expires)
-    || Number(expires) <= Date.now() / 1000 || !/^[0-9a-f]{64}$/.test(signature)) return null
-  return timingSafeEqual(sign(`${id}.${expires}`), Buffer.from(signature, 'hex')) ? id : null
-}
-
-const handle = commercialHandler(commercialRepository(sql, holdMinutes), {
-  subject,
-  bootstrap() {
-    const data = `${randomUUID()}.${Math.floor(Date.now() / 1000) + lifetime}`
-    const cookie = `${cookieName}=${data}.${sign(data).toString('hex')}; Path=/api/commercial; HttpOnly; SameSite=Strict; Max-Age=${lifetime}`
-    return json({ active: true }, 200, { 'Set-Cookie': cookie })
+const financeSql = postgres({
+  host: '127.0.0.1', port: databasePort, database: 'postgres', username: 'psico_kass_finance',
+  password: financePassword, max: 4, prepare: false, connect_timeout: 4, onnotice: () => {},
+})
+const demo = hostedDemo(financeStore(financeSql, scope), bridge, `${recoveryId}.${recoverySecret}`)
+const agenda = commercialHandler(commercialRepository(sql, holdMinutes), {
+  async subject(request) {
+    const identity = await demo.identity(request)
+    return identity?.actor.role === 'buyer' ? identity.actor.subject : null
   },
 })
+const handle = (request: Request) => demo.handle(request, agenda)
 
 const allowedPorts = new Set([port, 43871, 42873, 5173])
 function isLoopbackOrigin(origin: string) {
@@ -99,5 +100,5 @@ const server = createServer(async (incoming, outgoing) => {
 server.requestTimeout = 8_000
 server.listen(port, '127.0.0.1', () => console.log(`API comercial local en http://127.0.0.1:${port}/api/commercial`))
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
-  process.once(signal, () => server.close(() => { void sql.end({ timeout: 4 }) }))
+  process.once(signal, () => server.close(() => { void Promise.all([sql.end({ timeout: 4 }), financeSql.end({ timeout: 4 })]) }))
 }

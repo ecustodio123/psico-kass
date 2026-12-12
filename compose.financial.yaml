@@ -1,0 +1,46 @@
+services:
+  db:
+    image: public.ecr.aws/supabase/postgres:17.12.0.002
+    environment:
+      POSTGRES_PASSWORD: ${PSICO_DB_ADMIN_PASSWORD:?}
+      POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+    ports: ["127.0.0.1:${PSICO_DB_PORT:-55493}:5432"]
+    networks: [internal, ingress]
+    volumes: [financial_data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  checkout:
+    image: public.ecr.aws/supabase/edge-runtime:v1.77.4
+    command: ["start", "--main-service", "/release/merchant.eszip"]
+    environment:
+      KAFKA_DEMO_PROJECT_REF: local-hosted-demo
+      KAFKA_DEMO_POOLER_HOST: db
+      KAFKA_DEMO_DATABASE_URL: postgresql://kafka_pay_demo_runtime:${PSICO_KAFKA_CHECKOUT_PASSWORD:-unconfigured}@db:5432/postgres
+      KAFKA_DEMO_BRIDGE_KEY: ${KAFKA_DEMO_BRIDGE_KEY:-unconfigured}
+      KAFKA_DEMO_ORIGIN: http://127.0.0.1:43871
+    volumes: [./.psico-local/kafka:/release:ro]
+    networks: [internal]
+  recovery:
+    image: public.ecr.aws/supabase/edge-runtime:v1.77.4
+    command: ["start", "--main-service", "/release/recovery.eszip"]
+    environment:
+      KAFKA_DEMO_PROJECT_REF: local-hosted-demo
+      KAFKA_DEMO_POOLER_HOST: db
+      KAFKA_RECOVERY_DATABASE_URL: postgresql://kafka_pay_recovery_runtime:${PSICO_KAFKA_RECOVERY_PASSWORD:-unconfigured}@db:5432/postgres
+      KAFKA_RECOVERY_INSTALLATION_ID: ${PSICO_KAFKA_INSTALLATION:-unconfigured}
+    volumes: [./.psico-local/kafka:/release:ro]
+    networks: [internal]
+  edge-proxy:
+    image: node:22.23.4-bookworm-slim
+    command: ["node", "/app/edge-proxy.mjs"]
+    ports: ["127.0.0.1:43921:9000"]
+    volumes: [./scripts/edge-proxy.mjs:/app/edge-proxy.mjs:ro]
+    networks: [internal, ingress]
+networks:
+  internal: {internal: true}
+  ingress: {}
+volumes:
+  financial_data:

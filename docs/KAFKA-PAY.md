@@ -1,5 +1,7 @@
 # Kafka Pay 0.3.0 en Psico Kass
 
+> Documento histórico de PSICO-2. La instalación y la operación actuales están en [Integración financiera local](INTEGRACION-FINANCIERA.md).
+
 PSICO-2 valida la integración local del checkout. El calendario y los datos de prueba conservan el flujo de Psico Kass. Kafka Pay renderiza el importe de S/ 60.00 y los medios Tarjeta MOCK y Yape MOCK dentro de la pantalla de pago. Hosted Demo ejecuta el motor en su consumidor de referencia. La agenda de Psico Kass se conectará al motor en PSICO-4.
 
 ## Entrega e integridad

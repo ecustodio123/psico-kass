@@ -10,3 +10,6 @@ test-results/
 # Credenciales generadas para PostgreSQL local
 /.env.psico.local
 /supabase/.temp/
+/.psico-local/
+
+/.hallmark/shots/
