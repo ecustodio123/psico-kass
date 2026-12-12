@@ -16,6 +16,8 @@
   "private": true,
   "dependencies": {
     "@date-fns/tz": "^1.5.0",
+    "@kafka-pay/core": "file:vendor/kafka-pay/kafka-pay-core-0.3.0.tgz",
+    "@kafka-pay/react": "file:vendor/kafka-pay/kafka-pay-react-0.3.0.tgz",
     "date-fns": "^4.4.0",
     "lucide-react": "^1.89.0",
     "react": "^19.3.1",

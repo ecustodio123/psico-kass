@@ -228,14 +228,22 @@ dialog::backdrop { background: var(--overlay); }
 input[type="radio"], input[type="checkbox"] { accent-color: var(--plum); width: 1.15rem; height: 1.15rem; flex: none; }
 .form-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .6rem; margin-top: 1.4rem; }
 .cancel-button { margin-top: 1.12rem; }
-.payment-list { border: 0; padding: 0; margin: 0; display: grid; gap: .65rem; }
-.payment-method { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .75rem; min-height: 3.35rem; padding: .55rem .7rem; border: 1px solid var(--line-control); border-radius: .65rem; color: var(--plum); cursor: pointer; }
-.payment-method:has(:checked) { background: var(--lilac-wash); border-color: var(--plum); }
-.payment-mark { display: grid; place-items: center; width: 2.2rem; height: 2.2rem; border-radius: .4rem; background: var(--lilac); font-weight: 750; }
-.demo-controls { margin-top: .9rem; color: var(--plum); }
-.demo-controls summary { min-height: 2.75rem; align-content: center; }
-.demo-controls select { max-width: 18rem; }
-.confirmation-icon { color: var(--success); margin-bottom: .85rem; }
+.booking-payment > .demo-notice { margin-top: 0; }
+.psico-checkout {
+  --kp-accent: var(--plum);
+  --kp-surface: var(--paper);
+  --kp-text: var(--ink);
+  --kp-line: var(--line-control);
+  --kp-radius: var(--radius);
+  --kp-font: var(--font-body);
+  --kp-space: clamp(1rem, 2.7vw, 1.8rem);
+  --kp-button-text: var(--white);
+}
+.booking-payment h2 { font-size: clamp(1.55rem, 3vw, 2.05rem); }
+.local-checkout-note { margin: .85rem 0 0; color: var(--muted); font-size: .875rem; }
+.local-checkout-samples { margin-top: .4rem; color: var(--plum); }
+.local-checkout-samples summary { min-height: 2.75rem; align-content: center; }
+.local-checkout-samples a { display: inline-flex; align-items: center; min-height: 2.75rem; text-decoration: underline; }
 .spinner { animation: spin .9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 

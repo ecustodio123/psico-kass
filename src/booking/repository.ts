@@ -14,22 +14,7 @@ export interface BookingRepository {
   >
 }
 
-export const mockPaymentProvider: PaymentProvider = {
-  async pay(scenario, signal) {
-    await new Promise<void>(resolve => {
-      if (signal.aborted) { resolve(); return }
-      function finish() {
-        clearTimeout(timer)
-        signal.removeEventListener('abort', finish)
-        resolve()
-      }
-      const timer = setTimeout(finish, 700)
-      signal.addEventListener('abort', finish, { once: true })
-    })
-    return scenario === 'decline' ? 'failed' : 'paid'
-  },
-}
-
+// Mock anterior, conservado para las pruebas de regresión de PSICO-2.
 export function createMockRepository(payment: PaymentProvider, clock = () => new Date()): BookingRepository {
   const sessionStart = todayInZone(clock())
   const occupied: AppointmentSlot[] = []
@@ -66,5 +51,3 @@ export function createMockRepository(payment: PaymentProvider, clock = () => new
     },
   }
 }
-
-export const bookingRepository = createMockRepository(mockPaymentProvider)

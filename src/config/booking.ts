@@ -18,7 +18,6 @@ export interface AvailabilityException {
   occupied?: TimeRange[]
 }
 
-export interface PaymentMethod { id: string; name: string; mark: string }
 export type DemoScenario = 'success' | 'decline' | 'unavailable'
 
 export const services: TherapyService[] = [
@@ -48,9 +47,3 @@ export const availability = {
   demoOccupied: [{ start: '11:00', end: '11:50' }, { start: '15:00', end: '15:50' }],
   exceptions: [] as AvailabilityException[],
 }
-
-export const paymentMethods: PaymentMethod[] = [
-  { id: 'yape', name: 'Yape', mark: 'Y' },
-  { id: 'plin', name: 'Plin', mark: 'P' },
-  { id: 'card', name: 'Tarjeta de crédito o débito', mark: '' },
-]

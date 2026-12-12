@@ -9,9 +9,9 @@ export default function Privacy() {
     <h2>Datos de prueba</h2>
     <p>El formulario acepta un nombre, un correo y un número ficticios de la persona adulta que realiza la prueba. Usa datos inventados y evita ingresar información personal o clínica real.</p>
     <h2>Uso y conservación</h2>
-    <p>El formulario conserva sus valores temporalmente en la memoria de esta pestaña. La aplicación los elimina cuando finalizas o cancelas el flujo, o cuando recargas la página. La confirmación y la disponibilidad simulada se conservan en memoria hasta la recarga.</p>
+    <p>El formulario conserva sus valores temporalmente en la memoria de esta pestaña. La aplicación los elimina cuando finalizas o cancelas el flujo, o cuando recargas la página. La disponibilidad se calcula con datos sintéticos. La muestra de pago local no emite confirmaciones de cita.</p>
     <h2>Pagos y comunicaciones</h2>
-    <p>La aplicación simula el pago en el navegador. El formulario funciona sin pasarela bancaria, analítica, base de datos ni envío de mensajes o correos. Los enlaces a redes sociales abren servicios externos con sus propias políticas.</p>
+    <p>En desarrollo local, la aplicación muestra ejemplos de estados de pago en el navegador. El formulario funciona sin pasarela bancaria, analítica, base de datos ni envío de mensajes o correos. Los enlaces a redes sociales abren servicios externos con sus propias políticas.</p>
     <Link className="text-link" to="/">Volver al inicio</Link>
   </Container></main>
 }

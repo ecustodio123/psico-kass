@@ -7,9 +7,9 @@ function calendarDay(page: Page, day: string) {
   return page.getByRole('button', { name: new RegExp(day) })
 }
 
-async function openBooking(page: Page) {
+async function openBooking(page: Page, origin = '') {
   await page.clock.setFixedTime(new Date('2026-12-14T14:15:00Z'))
-  await page.goto('/reservar')
+  await page.goto(`${origin}/reservar`)
   await expect(page.getByRole('heading', { name: 'Agenda tu sesión' })).toBeVisible()
 }
 
@@ -64,7 +64,7 @@ test('menú móvil, modelo ABC con teclado, preguntas y privacidad', async ({ pa
   await expect(page.getByRole('heading', { name: 'Privacidad en la demostración' })).toBeVisible()
 })
 
-test('calendario, validación, datos conservados, pago fallido y reintento con limpieza', async ({ page }) => {
+test('calendario, validación y retorno desde la muestra de pago con datos conservados', async ({ page }) => {
   await openBooking(page)
   await expect(calendarDay(page, 'domingo,? 20 de diciembre')).toHaveAttribute('aria-disabled', 'true')
   await expect(calendarDay(page, 'domingo,? 13 de diciembre')).toHaveAttribute('aria-disabled', 'true')
@@ -87,36 +87,46 @@ test('calendario, validación, datos conservados, pago fallido y reintento con l
   await page.getByRole('button', { name: 'Volver', exact: true }).click()
   await expect(page.getByLabel('Nombre completo')).toHaveValue(fake.name)
   await page.getByRole('button', { name: 'Revisar y continuar' }).click()
-  await page.getByLabel('Plin').check()
-  await page.getByText('Opciones de la simulación').click()
-  await page.getByLabel('Resultado de prueba').selectOption('decline')
-  await page.getByRole('button', { name: 'Simular pago y confirmar reserva' }).click()
-  await expect(page.getByRole('status')).toContainText('Procesando')
-  await expect(page.getByRole('button', { name: 'Simular pago y confirmar reserva' })).toBeDisabled()
-  await expect(page.getByRole('alert').filter({ hasText: 'El pago simulado falló' })).toBeVisible()
-  await page.getByRole('button', { name: 'Reintentar pago simulado' }).click()
-  await expect(page.getByRole('heading', { name: '¡Tu reserva de demostración está confirmada!' })).toBeVisible()
-  await expect(page.getByText('DEMO-0001')).toBeVisible()
+  await expect(page.getByRole('radio', { name: /Tarjeta MOCK/ })).toBeChecked()
+  await page.getByRole('radio', { name: /Tarjeta MOCK/ }).focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(page.getByRole('radio', { name: /Yape MOCK/ })).toBeChecked()
+  await expect(page.getByText('Plin')).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Pago de demostración' })).toContainText(/60[.,]00/)
+  await expect(page.getByRole('complementary', { name: 'Resumen de la cita' })).toContainText('09:00')
   await expect(page.locator('main')).not.toContainText(fake.name)
   expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0])
-  await page.getByRole('button', { name: 'Realizar otra reserva de prueba' }).click()
-  await calendarDay(page, 'martes,? 15 de diciembre').click()
-  await expect(page.getByRole('button', { name: '09:00 Ocupado' })).toBeDisabled()
-  await page.getByRole('button', { name: '10:00', exact: true }).click()
-  await page.getByRole('button', { name: 'Continuar', exact: true }).click()
-  await expect(page.getByLabel('Nombre completo')).toBeEmpty()
 })
 
-test('horario que se ocupa, cancelación y protección de acceso directo', async ({ page }) => {
+test('procesamiento y reintento local sin crear orden ni confirmar una cita', async ({ page }) => {
+  const financialRequests: string[] = []
+  page.on('request', request => {
+    if (['fetch', 'xhr'].includes(request.resourceType()) || !request.url().startsWith('http://127.0.0.1:42873/')) {
+      financialRequests.push(request.url())
+    }
+  })
   await openBooking(page)
   await selectSlot(page)
   await fillContact(page)
-  await page.getByText('Opciones de la simulación').click()
-  await page.getByLabel('Resultado de prueba').selectOption('unavailable')
-  await page.getByRole('button', { name: 'Simular pago y confirmar reserva' }).click()
-  await expect(page.getByRole('alert').filter({ hasText: 'dejó de estar disponible' })).toBeVisible()
-  await expect(page.getByRole('button', { name: '09:00 Ocupado' })).toBeDisabled()
+  const checkout = page.getByRole('region', { name: 'Pago de demostración' })
+  const pay = checkout.getByRole('button', { name: 'Probar pago local' })
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await pay.click()
+    await expect(checkout.getByRole('status')).toHaveText('Procesando muestra local')
+    await expect(pay).toBeDisabled()
+    await expect(checkout.getByRole('radio', { name: /Yape MOCK/ })).toBeDisabled()
+    await expect(checkout.getByRole('status')).toHaveText('Pago rechazado en la muestra local')
+    await expect(pay).toBeEnabled()
+  }
+  await expect(page).toHaveURL(/\/reservar\/pago$/)
+  await expect(page.getByText('DEMO-0001')).toHaveCount(0)
+  expect(financialRequests).toEqual([])
+})
 
+test('cancelación, limpieza del borrador y protección de acceso directo', async ({ page }) => {
+  await openBooking(page)
+  await selectSlot(page)
+  await fillContact(page)
   await page.getByRole('button', { name: 'Cancelar demostración' }).click()
   await expect(page.getByRole('dialog')).toBeVisible()
   await page.getByRole('button', { name: 'Seguir reservando' }).click()
@@ -124,7 +134,10 @@ test('horario que se ocupa, cancelación y protección de acceso directo', async
   await page.getByRole('button', { name: 'Cancelar demostración' }).click()
   await page.getByRole('button', { name: 'Cancelar reserva' }).click()
   await expect(page).toHaveURL(/\/$/)
-  for (const route of ['/reservar/pago', '/reservar/confirmacion', '/reservar?paso=datos']) {
+  await openBooking(page)
+  await selectSlot(page)
+  await expect(page.getByLabel('Nombre completo')).toBeEmpty()
+  for (const route of ['/reservar/pago', '/reservar/pago?vista=paid', '/reservar/confirmacion', '/reservar?paso=datos']) {
     await page.goto(route)
     await expect(page).toHaveURL(/\/reservar$/)
     await expect(page.getByRole('heading', { name: 'Agenda tu sesión' })).toBeVisible()
@@ -138,4 +151,52 @@ test('accesibilidad automatizada de portada y calendario', async ({ page }) => {
     const report = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()
     expect(report.violations).toEqual([])
   }
+})
+
+for (const [width, height] of [[390, 844], [768, 1024], [1440, 900]]) {
+  test(`checkout adaptable y estados bloqueados a ${width} × ${height}`, async ({ page }) => {
+    const errors: string[] = []
+    page.on('pageerror', error => errors.push(error.message))
+    page.on('console', message => { if (message.type() === 'error') errors.push(message.text()) })
+    await page.setViewportSize({ width, height })
+    await openBooking(page)
+    await selectSlot(page)
+    await fillContact(page)
+    const checkout = page.getByRole('region', { name: 'Pago de demostración' })
+    await expect(checkout).toBeVisible()
+    await expect(page.getByText('Entorno de demostración — No se realizan cobros reales.')).toBeVisible()
+    await expect(page.getByRole('complementary', { name: 'Resumen de la cita' })).toContainText('50 minutos')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+    const wcag = ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']
+    if (width === 390) expect((await new AxeBuilder({ page }).withTags(wcag).analyze()).violations).toEqual([])
+    await page.getByText('Muestras visuales locales').click()
+    await page.getByRole('link', { name: 'Resultado desconocido' }).click()
+    await expect(checkout.getByRole('status')).toContainText('Métodos bloqueados')
+    await expect(checkout.getByRole('radio', { name: /Tarjeta MOCK/ })).toBeDisabled()
+    await expect(checkout.getByRole('radio', { name: /Yape MOCK/ })).toBeDisabled()
+    await expect(checkout.getByRole('button', { name: 'Probar pago local' })).toBeDisabled()
+
+    if (width === 390) {
+      const report = await new AxeBuilder({ page }).withTags(wcag).analyze()
+      expect(report.violations).toEqual([])
+      await page.goBack()
+      await page.getByText('Muestras visuales locales').click()
+      await page.getByRole('link', { name: 'Pago confirmado simulado' }).click()
+      await expect(checkout.getByRole('status')).toHaveText('Pago confirmado simulado')
+      await expect(page.getByText('DEMO-0001')).toHaveCount(0)
+      await expect(page).toHaveURL(/\/reservar\/pago\?vista=paid$/)
+    }
+    expect(errors).toEqual([])
+  })
+}
+
+test('build de producción excluye el checkout de prueba y bloquea sus muestras', async ({ page }) => {
+  await openBooking(page, 'http://127.0.0.1:42875')
+  await selectSlot(page)
+  await fillContact(page)
+  await expect(page.getByText(/estará disponible cuando se conecte al backend/)).toBeVisible()
+  await expect(page.getByRole('radio', { name: /MOCK/ })).toHaveCount(0)
+  await expect(page.getByText('Muestras visuales locales')).toHaveCount(0)
+  await page.goto('http://127.0.0.1:42875/reservar/pago?vista=paid')
+  await expect(page).toHaveURL(/\/reservar$/)
 })
