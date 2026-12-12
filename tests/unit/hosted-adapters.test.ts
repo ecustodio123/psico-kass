@@ -63,7 +63,7 @@ describe('fachada Pages de Psico Kass', () => {
     const response = await onRequest({ env, request: new Request(origin + path, {
       method: 'POST', headers: { origin, 'idempotency-key': sampleId, authorization: 'Bearer attacker' },
     }) })
-    expect(proxy).toHaveBeenCalledWith(upstream + path, expect.objectContaining({ method: 'POST', redirect: 'error' }))
+    expect(proxy).toHaveBeenCalledWith(upstream + path, expect.objectContaining({ method: 'POST', redirect: 'manual' }))
     const forwarded = proxy.mock.calls[0][1].headers as Headers
     expect(forwarded.get('authorization')).toBe('Bearer ' + facade)
     expect(forwarded.get('idempotency-key')).toBe(sampleId)
@@ -71,6 +71,17 @@ describe('fachada Pages de Psico Kass', () => {
     expect(response.headers.get('retry-after')).toBe('5')
     expect(response.headers.get('set-cookie')).toContain('HttpOnly')
     expect(response.headers.has('x-private-test')).toBe(false)
+  })
+
+  test('rechaza redirecciones sin reenviar el puente ni la sesión', async () => {
+    const proxy = vi.fn(async () => Response.json({ error: 'moved' }, {
+      status: 307, headers: { location: 'https://other.example/' },
+    }))
+    vi.stubGlobal('fetch', proxy)
+    const response = await onRequest({ env, request: new Request(origin + '/api/commercial/session') })
+    expect(response.status).toBe(503)
+    expect(response.headers.has('location')).toBe(false)
+    expect(proxy).toHaveBeenCalledTimes(1)
   })
 
   test('rechaza otro origen y endpoints de configuración alternativos', async () => {

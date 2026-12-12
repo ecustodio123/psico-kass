@@ -27,8 +27,9 @@ export async function onRequest({ request, env }: { request: Request; env: Envir
   }
   try {
     const response = await fetch(upstream + url.pathname + url.search, {
-      method: request.method, headers, body: request.body, redirect: 'error',
+      method: request.method, headers, body: request.body, redirect: 'manual',
     })
+    if (response.status >= 300 && response.status < 400) return error('unavailable', 503)
     if (!response.headers.get('content-type')?.includes('application/json')) return error('unavailable', 503)
     const forwarded = new Headers({ 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' })
     for (const key of responseHeaders) {
