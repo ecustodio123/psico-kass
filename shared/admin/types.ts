@@ -1,0 +1,49 @@
+export interface AdminService {
+  id: string
+  name: string
+  description: string
+  price_minor: number
+  duration_minutes: number
+  buffer_minutes: number
+  active: boolean
+}
+
+export interface AdminBooking {
+  id: string
+  reference: string
+  code: string
+  service_name: string
+  amount_minor: number
+  duration_minutes: number
+  buffer_minutes: number
+  status: string
+  starts_at: string
+  ends_at: string
+  attendance: 'completed' | 'no_show' | null
+  editable: boolean
+  payment: string
+  method: string | null
+  environment: 'MOCK' | 'DEVS' | null
+  payment_at: string | null
+}
+
+export interface WeeklyInterval {
+  id: string
+  weekday: number
+  opens: string
+  closes: string
+}
+
+export interface AvailabilityException {
+  id: string
+  day: string
+  opens: string
+  closes: string
+  reason: string
+  affected: number
+}
+
+export interface AdminAvailability {
+  weekly: WeeklyInterval[]
+  exceptions: AvailabilityException[]
+}

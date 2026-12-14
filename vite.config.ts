@@ -23,6 +23,7 @@ export default defineConfig({
     },
   }],
   server: { proxy: {
+    '/api/admin': { target: 'http://127.0.0.1:43919', changeOrigin: false },
     '/api/commercial': { target: 'http://127.0.0.1:43919', changeOrigin: false },
     '/api/kafka-pay': { target: 'http://127.0.0.1:43919', changeOrigin: false },
   } },

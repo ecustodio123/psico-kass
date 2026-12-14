@@ -2,6 +2,8 @@ import { createServer } from 'node:http'
 import postgres from 'postgres'
 import { json, maxBodyBytes, uuid } from './commercial.ts'
 import { bookingApi } from './booking-api.ts'
+import { adminApi } from './admin/api.ts'
+import { adminAuth } from './admin/auth.ts'
 import { devsConfig } from './culqi-devs.ts'
 
 const port = Number(process.env.PSICO_API_PORT ?? 43919)
@@ -33,9 +35,17 @@ const financeSql = postgres({
   host: '127.0.0.1', port: databasePort, database: 'postgres', username: 'psico_kass_finance',
   password: financePassword, max: 4, prepare: false, connect_timeout: 4, onnotice: () => {},
 })
+const devs = devsConfig(process.env, true)
+const adminPassword = process.env.PSICO_ADMIN_DB_PASSWORD
+const adminAuthUrl = process.env.PSICO_ADMIN_AUTH_URL
+const adminSql = adminPassword && adminAuthUrl ? postgres({
+  host: '127.0.0.1', port: databasePort, database: 'postgres', username: 'psico_kass_admin_runtime',
+  password: adminPassword, max: 3, prepare: false, connect_timeout: 4, onnotice: () => {},
+}) : undefined
+const admin = adminSql && adminAuthUrl ? adminApi(adminSql, adminAuth(adminAuthUrl, '', true), scope, devs?.scope) : undefined
 const handle = bookingApi(sql, financeSql, {
   holdMinutes, scope, bridge, bearer: `${recoveryId}.${recoverySecret}`,
-  devs: devsConfig(process.env, true),
+  devs,
   origin: 'http://127.0.0.1:43871', edge: 'http://127.0.0.1:43921/functions/v1',
 })
 
@@ -80,9 +90,14 @@ const server = createServer(async (incoming, outgoing) => {
       else {
         const path = incoming.url ?? '/'
         if (!path.startsWith('/') || path.startsWith('//')) response = json({ error: 'invalid_request' }, 400)
-        else response = await handle(new Request(target + path, {
+        else {
+          const req = new Request(target + path, {
           method, headers, ...(length > 0 ? { body: new Uint8Array(Buffer.concat(parts)) } : {}),
-        }), incoming.socket.remoteAddress)
+        })
+          response = path.startsWith('/api/admin/')
+            ? admin ? await admin(req) : json({ error: 'unavailable' }, 503)
+            : await handle(req, incoming.socket.remoteAddress)
+        }
       }
     }
   } catch {
@@ -96,5 +111,5 @@ const server = createServer(async (incoming, outgoing) => {
 server.requestTimeout = 8_000
 server.listen(port, '127.0.0.1', () => console.log(`API comercial local en http://127.0.0.1:${port}/api/commercial`))
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
-  process.once(signal, () => server.close(() => { void Promise.all([sql.end({ timeout: 4 }), financeSql.end({ timeout: 4 })]) }))
+  process.once(signal, () => server.close(() => { void Promise.all([sql.end({ timeout: 4 }), financeSql.end({ timeout: 4 }), adminSql?.end({ timeout: 4 })]) }))
 }
