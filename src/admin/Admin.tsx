@@ -22,7 +22,7 @@ const messages: Record<string, string> = {
   overlap: 'El horario se cruza con otro intervalo o una reserva.',
   service_in_use: 'Hay reservas vigentes o pagos por resolver. El horario y el estado del servicio quedaron sin cambios.',
   slot_unavailable: 'Ese horario ya no está disponible.',
-  checkout_price_limit: 'El checkout vigente admite S/ 60. Puedes guardar otro precio con el servicio inactivo.',
+  checkout_price_limit: 'El precio debe coincidir con el vigente en el checkout. Puedes guardar otro precio con el servicio inactivo.',
   not_found: 'No se encontró el registro.',
 }
 const status: Record<string, string> = {
@@ -207,7 +207,7 @@ function Bookings({ payments = false }: { payments?: boolean }) {
   const item = value?.find(item => item.id === selected)
   return <>
     <h1>{payments ? 'Pagos' : 'Citas'}</h1>
-    <p className="adm-intro">{payments ? 'Consulta los últimos 150 registros de pago y su estado.' : 'Consulta la agenda y gestiona las reservas y la asistencia.'}</p>
+    <p className="adm-intro">{payments ? 'Consulta los pagos recientes y su estado.' : 'Consulta la agenda y gestiona las reservas y la asistencia.'}</p>
     {!payments && <form className="adm-card adm-inline adm-filters" onSubmit={event => {
       event.preventDefault()
       const values = formValues(event)
@@ -258,12 +258,12 @@ function ServiceForm({ service, close, refresh }: { service?: AdminService; clos
       <label>Nombre<input name="name" defaultValue={service?.name} maxLength={120} required /></label>
       <label>Descripción breve<input name="description" defaultValue={service?.description} maxLength={300} /></label>
       <label>Precio en soles<input name="price" type="number" min=".01" max="9999.99" step=".01"
-        defaultValue={(service?.price_minor ?? 6000) / 100} required /></label>
-      <label>Duración (min)<input name="duration" type="number" min="5" max="480" step="1" defaultValue={service?.duration_minutes ?? 50} required /></label>
-      <label>Pausa entre sesiones (min)<input name="buffer" type="number" min="0" max="180" step="1" defaultValue={service?.buffer_minutes ?? 10} required /></label>
+        defaultValue={service ? service.price_minor / 100 : undefined} required /></label>
+      <label>Duración (min)<input name="duration" type="number" min="5" max="480" step="1" defaultValue={service?.duration_minutes} required /></label>
+      <label>Pausa entre sesiones (min)<input name="buffer" type="number" min="0" max="180" step="1" defaultValue={service?.buffer_minutes} required /></label>
       <label className="adm-check"><input name="active" type="checkbox" defaultChecked={service?.active ?? false} /> Activar en el calendario público</label>
     </div>
-    <p className="adm-caption">Los servicios activos usan el precio de S/ 60 del checkout vigente.</p>
+    <p className="adm-caption">Los servicios activos usan el precio vigente del checkout.</p>
     <Notice>{message}</Notice>
     <button className="adm-primary" disabled={busy}>Guardar servicio</button>
   </form>
@@ -314,7 +314,7 @@ function WeeklyForm({ weekday, slots }: { weekday: number; slots: WeeklyInterval
     </div>
     <div className="adm-actions">
       <button type="button" disabled={intervals.length >= 8} onClick={() => { setSaved(false); setIntervals(rows =>
-        [...rows, { id: crypto.randomUUID(), weekday, opens: rows.length ? '14:00' : '09:00', closes: '18:00' }]) }}><Plus size={15} /> Intervalo</button>
+        [...rows, { id: crypto.randomUUID(), weekday, opens: '', closes: '' }]) }}><Plus size={15} /> Intervalo</button>
       <button className="adm-primary" disabled={busy}>Guardar<span className="adm-sr"> {weekdays[weekday - 1]}</span></button>
     </div>
   </form>
