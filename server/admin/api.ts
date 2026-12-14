@@ -6,6 +6,7 @@ import type { adminAuth } from './auth.ts'
 
 type Tx = Sql
 type Scope = { installation: string; merchant: string; group: string }
+type BookingVisibility = (tx: Tx) => ReturnType<Sql['unsafe']>
 const zone = 'America/Lima'
 const dayPattern = /^\d{4}-\d{2}-\d{2}$/
 const timePattern = /^(?:[01]\d|2[0-3]):[0-5]\d$/
@@ -20,11 +21,14 @@ async function lockProfessional(tx: Tx, id: string) {
   await tx`select pg_advisory_xact_lock(hashtextextended('psico:professional:' || ${id},0))`
 }
 
-function listBookings(tx: Tx, mock: Scope, devs: Scope | undefined,
-  filters: { search?: string; day?: string | null; status?: string | null; payments?: boolean; upcoming?: boolean }) {
-  const matches = (scope: Scope | undefined) => scope
+function scopeMatch(tx: Tx, scope: Scope | undefined) {
+  return scope
     ? tx`(b.kafka_installation_id=${scope.installation}::uuid and b.kafka_merchant_id=${scope.merchant}::uuid and b.kafka_group_id=${scope.group}::uuid)`
     : tx`false`
+}
+
+function listBookings(tx: Tx, mock: Scope, devs: Scope | undefined, visible: BookingVisibility,
+  filters: { search?: string; day?: string | null; status?: string | null; payments?: boolean; upcoming?: boolean }) {
   const state = tx`(case when b.status='held' and a.expires_at<=statement_timestamp() then 'expired' else b.status end)`
   return tx<AdminBooking[]>`
     select b.id,b.reference,upper(left(coalesce(b.confirmation_reference,b.reference)::text,8)) as code,b.service_name,b.amount_minor,b.duration_minutes,b.buffer_minutes,b.attendance,
@@ -35,13 +39,13 @@ function listBookings(tx: Tx, mock: Scope, devs: Scope | undefined,
         when b.financial_dispatch_blocked then 'review'
         when i.phase='rejected' then 'declined'
         when b.checkout_started_at is not null then 'pending' else 'none' end as payment,
-      i.method,case when ${matches(mock)} then 'MOCK' when ${matches(devs)} then 'DEVS' end as environment,
+      i.method,case when ${scopeMatch(tx, mock)} then 'MOCK' when ${scopeMatch(tx, devs)} then 'DEVS' end as environment,
       coalesce(b.confirmed_at,i.created_at,b.checkout_started_at) as payment_at
     from psico_kass.bookings b join psico_kass.allocations a on a.booking_id=b.id and a.version=b.current_version
     left join lateral (select method,phase,created_at from psico_kass.payment_intents p where p.booking_id=b.id
       order by (p.attempt_id is not distinct from b.verified_attempt_id and b.verified_attempt_id is not null) desc,
         p.created_at desc limit 1) i on true
-    where true
+    where ${visible(tx)}
       ${filters.search ? tx`and (strpos(b.reference::text,${filters.search.toLowerCase()})>0 or strpos(coalesce(b.confirmation_reference::text,''),${filters.search.toLowerCase()})>0)` : tx``}
       ${filters.day ? tx`and (a.starts_at at time zone ${zone})::date=${filters.day}::date` : tx``}
       ${filters.status ? tx`and ${state}=${filters.status}` : tx``}
@@ -52,7 +56,7 @@ function listBookings(tx: Tx, mock: Scope, devs: Scope | undefined,
   `
 }
 
-async function bookings(tx: Tx, request: Request, path: string, mock: Scope, devs?: Scope) {
+async function bookings(tx: Tx, request: Request, path: string, mock: Scope, visible: BookingVisibility, devs?: Scope) {
   const url = new URL(request.url)
   if (request.method === 'GET') {
     if (path === 'home') {
@@ -62,8 +66,9 @@ async function bookings(tx: Tx, request: Request, path: string, mock: Scope, dev
           count(*) filter (where b.status='confirmed' and a.starts_at>=statement_timestamp())::int as upcoming,
           count(*) filter (where b.status='held' and a.expires_at>statement_timestamp())::int as pending
         from psico_kass.bookings b join psico_kass.allocations a on a.booking_id=b.id and a.version=b.current_version
+        where ${visible(tx)}
       `
-      return json({ counts, upcoming: await listBookings(tx, mock, devs, { upcoming: true }) })
+      return json({ counts, upcoming: await listBookings(tx, mock, devs, visible, { upcoming: true }) })
     }
     if (path !== 'bookings' && path !== 'payments') return json({ error: 'not_found' }, 404)
     const day = url.searchParams.get('day')
@@ -73,20 +78,20 @@ async function bookings(tx: Tx, request: Request, path: string, mock: Scope, dev
       !['held', 'expired', 'cancelled', 'confirmed', 'paid_pending_resolution', 'refunded'].includes(status)) {
       return json({ error: 'invalid_request' }, 400)
     }
-    return json(await listBookings(tx, mock, devs, { search, day, status, payments: path === 'payments' }))
+    return json(await listBookings(tx, mock, devs, visible, { search, day, status, payments: path === 'payments' }))
   }
 
   const id = path.split('/')[1] ?? ''
   if (request.method !== 'PATCH' || !uuid.test(id)) return json({ error: 'not_found' }, 404)
   const input = await body(request)
-  const [existing] = await tx`select professional_id from psico_kass.bookings where id=${id}::uuid`
+  const [existing] = await tx`select b.professional_id from psico_kass.bookings b where b.id=${id}::uuid and ${visible(tx)}`
   if (!existing) return json({ error: 'not_found' }, 404)
   await lockProfessional(tx, existing.professional_id)
 
   if (input?.action === 'completed' || input?.action === 'no_show') {
     const [row] = await tx`
       update psico_kass.bookings b set attendance=${input.action}
-      from psico_kass.allocations a where b.id=${id}::uuid and b.status='confirmed'
+      from psico_kass.allocations a where b.id=${id}::uuid and b.status='confirmed' and ${visible(tx)}
         and a.booking_id=b.id and a.version=b.current_version and a.ends_at<=statement_timestamp()
       returning b.id
     `
@@ -95,7 +100,7 @@ async function bookings(tx: Tx, request: Request, path: string, mock: Scope, dev
   const [booking] = await tx`
     select b.professional_id,b.duration_minutes,b.buffer_minutes,b.timezone,b.current_version
     from psico_kass.bookings b join psico_kass.allocations a on a.booking_id=b.id and a.version=b.current_version
-    where b.id=${id}::uuid and b.status='held' and b.checkout_started_at is null
+    where b.id=${id}::uuid and ${visible(tx)} and b.status='held' and b.checkout_started_at is null
       and not b.financial_dispatch_blocked and a.status='held' and a.expires_at>statement_timestamp()
   `
   if (!booking) return json({ error: 'booking_locked' }, 409)
@@ -166,7 +171,7 @@ async function services(tx: Tx, request: Request, professional: string) {
   return json({ id }, 201)
 }
 
-async function availability(tx: Tx, request: Request, path: string, professional: string) {
+async function availability(tx: Tx, request: Request, path: string, professional: string, visible: BookingVisibility) {
   if (request.method === 'GET' && path === 'availability') {
     const weekly = await tx<WeeklyInterval[]>`
       select id,weekday,left(opens::text,5) as opens,left(closes::text,5) as closes
@@ -176,7 +181,7 @@ async function availability(tx: Tx, request: Request, path: string, professional
       select e.id,e.day::text,left(e.opens::text,5) as opens,left(e.closes::text,5) as closes,e.reason,
         (select count(*)::int from psico_kass.bookings b join psico_kass.allocations a
           on a.booking_id=b.id and a.version=b.current_version
-          where b.professional_id=e.professional_id and b.status='confirmed'
+          where b.professional_id=e.professional_id and b.status='confirmed' and ${visible(tx)}
             and tstzrange(a.starts_at,a.busy_until,'[)') &&
               tstzrange((e.day+e.opens) at time zone ${zone},(e.day+e.closes) at time zone ${zone},'[)')) as affected
       from psico_kass.availability_exceptions e where e.professional_id=${professional}::uuid order by e.day,e.opens
@@ -231,7 +236,12 @@ async function body(request: Request): Promise<Record<string, unknown> | null> {
   return value && typeof value === 'object' && !Array.isArray(value) ? value : null
 }
 
-export function adminApi(sql: Sql, auth: ReturnType<typeof adminAuth>, mock: Scope, devs?: Scope) {
+export function adminApi(sql: Sql, auth: ReturnType<typeof adminAuth>, mock: Scope, devs?: Scope,
+  excludedBuyers?: string[]) {
+  const visible: BookingVisibility = tx => excludedBuyers
+    ? tx`(psico_kass.admin_real_buyer(b.buyer_id,${tx.array(excludedBuyers)}::uuid[])
+      and ${scopeMatch(tx, mock)} is not true)`
+    : tx`true`
   const validDevs = devs && Object.values(devs).every(id => uuid.test(id)) ? devs : undefined
   function authorized(id: string, run: (tx: Tx, admin: { name: string }) => Promise<Response>) {
     return sql.begin(async transaction => {
@@ -266,13 +276,13 @@ export function adminApi(sql: Sql, auth: ReturnType<typeof adminAuth>, mock: Sco
       return await authorized(subject, async (tx, admin) => {
         if (path === 'session' && request.method === 'GET') return json(admin)
         if (path === 'home' || path === 'bookings' || path === 'payments' || /^bookings\/[^/]+$/.test(path)) {
-          return bookings(tx, request, path, mock, validDevs)
+          return bookings(tx, request, path, mock, visible, validDevs)
         }
         const [professional] = await tx<{ id: string }[]>`select id from psico_kass.professionals where active order by id limit 1`
         if (!professional) return json({ error: 'unavailable' }, 503)
         if (path === 'services') return services(tx, request, professional.id)
         if (['availability', 'weekly', 'exceptions'].includes(path) || /^exceptions\/[^/]+$/.test(path)) {
-          return availability(tx, request, path, professional.id)
+          return availability(tx, request, path, professional.id, visible)
         }
         return json({ error: 'not_found' }, 404)
       })

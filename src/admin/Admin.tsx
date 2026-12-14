@@ -223,15 +223,17 @@ function Bookings({ payments = false }: { payments?: boolean }) {
     </form>}
     {item && !payments && <BookingDetail key={item.id} item={item} close={() => select(undefined)} refresh={refresh} />}
     {value ? <div className="adm-card adm-table">
-      {value.length ? <table><thead><tr><th>Reserva</th><th>{payments ? 'Fecha del registro' : 'Fecha de cita'}</th>
-        <th>Importe</th><th>Estado de cita</th><th>Estado del pago</th>{payments ? <><th>Método</th><th>Ambiente</th></> : <th>Acciones</th>}
+      {value.length ? <table className={payments ? undefined : 'adm-appointments-table'}><thead><tr>
+        <th>Reserva</th><th>{payments ? 'Fecha del registro' : 'Fecha de cita'}</th>
+        <th>Importe</th><th>{payments ? 'Estado de cita' : 'Estado'}</th>
+        {payments ? <><th>Estado del pago</th><th>Método</th><th>Ambiente</th></> : <th>Acciones</th>}
       </tr></thead><tbody>{value.map(row => <tr key={row.id}>
         <td><strong>{row.service_name}</strong><small className="adm-reference" title={row.reference}>{row.code}</small></td>
         <td>{payments && !row.payment_at ? '—' : date(row.payment_at && payments ? row.payment_at : row.starts_at)}
           {!payments && <small>{clock(row.starts_at)} · {row.duration_minutes} min</small>}</td>
         <td>{money.format(row.amount_minor / 100)}</td><td><Pill state={row.status === 'confirmed' && row.attendance ? row.attendance : row.status} /></td>
-        <td><Pill state={row.payment} /></td>
-        {payments ? <><td>{row.method === 'card' ? 'Tarjeta' : row.method === 'yape' ? 'Yape' : '—'}</td><td>{row.environment ?? '—'}</td></>
+        {payments ? <><td><Pill state={row.payment} /></td>
+          <td>{row.method === 'card' ? 'Tarjeta' : row.method === 'yape' ? 'Yape' : '—'}</td><td>{row.environment ?? '—'}</td></>
           : <td><button type="button" onClick={() => select(row.id)}>Ver detalle<span className="adm-sr"> de {row.reference}</span></button></td>}
       </tr>)}</tbody></table> : <p className="adm-empty">{payments ? 'No se encontraron pagos.' : 'No se encontraron citas.'}</p>}
     </div> : <ReadState error={error} />}

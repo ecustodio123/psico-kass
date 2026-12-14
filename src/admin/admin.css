@@ -78,6 +78,8 @@
 .adm-table th { background: #fbf8fb; color: var(--adm-muted); font-size: 13px; font-weight: 700; }
 .adm-table th,.adm-table td { padding: 12px 14px; vertical-align: middle; }
 .adm-table td { border-top: 1px solid var(--adm-line); }
+.adm-appointments-table th:first-child { width: 36%; }
+.adm-appointments-table th:nth-child(2) { width: 22%; }
 .adm-reference { overflow-wrap: anywhere; font-size: 12px; }
 .adm-pill { display: inline-block; background: #f4e9ec; color: #6d344d; border-radius: 7px; padding: 4px 8px; font-size: 12px; font-weight: 700; }
 .adm-pill[data-state=held],.adm-pill[data-state=pending],.adm-pill[data-state=review] { background: #fff0d8; color: #70490e; }

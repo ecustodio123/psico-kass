@@ -1,4 +1,4 @@
-import { createHmac, randomBytes } from 'node:crypto'
+import { randomBytes } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 
@@ -9,7 +9,6 @@ const url = 'http://127.0.0.1:43927'
 const docker = (args, input) => execFileSync('docker', args, { input, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }).trim()
 const sql = input => docker(['exec', '-i', db, 'psql', '-XAtq', '-v', 'ON_ERROR_STOP=1', '-U', 'supabase_admin', '-d', 'postgres'], input)
 const random = () => randomBytes(32).toString('hex')
-const email = 'tester@psicokass.example'
 const active = name => docker(['ps', '--filter', 'name=^/' + name + '$', '--format', '{{.Names}}']) === name
 
 async function start() {
@@ -21,7 +20,7 @@ async function start() {
   const privateFile = dir + '/private.json'
   const existing = existsSync(privateFile)
   if (!existing) writeFileSync(privateFile, JSON.stringify({
-    apiPassword: random(), authPassword: random(), jwtKey: random(), loginPassword: random(),
+    apiPassword: random(), authPassword: random(), jwtKey: random(),
   }), { flag: 'wx', mode: 0o600 })
   chmodSync(privateFile, 0o600)
   let config
@@ -58,38 +57,26 @@ async function start() {
     if (attempt === 24) throw new Error('Supabase Auth local no inició')
     await new Promise(resolve => setTimeout(resolve, 300))
   }
-  const encoded = value => Buffer.from(JSON.stringify(value)).toString('base64url')
-  const payload = encoded({ alg: 'HS256', typ: 'JWT' }) + '.' + encoded({
-    role: 'service_role', exp: Math.floor(Date.now() / 1000) + 600,
-  })
-  const token = payload + '.' + createHmac('sha256', config.jwtKey).update(payload).digest('base64url')
-  const findUser = () => sql(`select id from auth.users where email='${email}' and email_confirmed_at is not null;`)
-  let id = findUser()
-  if (!id) {
-    if (sql(`select exists (select 1 from auth.users where email='${email}');`) === 't') {
-      throw new Error('La cuenta local existente debe estar confirmada')
-    }
-    const response = await fetch(url + '/admin/users', {
-      method: 'POST', headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
-      body: JSON.stringify({ email, password: config.loginPassword, email_confirm: true }),
-    })
-    if (!response.ok) throw new Error('No se pudo crear el usuario sintético local')
-    id = findUser()
-    writeFileSync(dir + '/login-password', config.loginPassword, { flag: 'wx', mode: 0o600 })
-  }
-  if (!/^[0-9a-f-]{36}$/i.test(id)) throw new Error('Se esperaba una sola cuenta local confirmada')
-  sql(`insert into psico_kass.admin_users(user_id,display_name) values ('${id}','Kassandra Carrera') on conflict (user_id) do nothing;\n`)
   writeFileSync(dir + '/api.env', `PSICO_ADMIN_DB_PASSWORD=${config.apiPassword}\nPSICO_ADMIN_AUTH_URL=${url}\n`, { mode: 0o600 })
   chmodSync(dir + '/api.env', 0o600)
-  if (existsSync(dir + '/login-password')) chmodSync(dir + '/login-password', 0o600)
-  console.log('Panel preparado para tester@psicokass.example. Inicia la API con .psico-local/admin/api.env.')
+  console.log('Auth local preparado. Vincula un usuario confirmado existente con el comando link.')
 }
 
 try {
   if (process.argv[2] === 'stop') {
     if (active(container)) docker(['stop', container])
   } else if (process.argv[2] === 'start') await start()
-  else throw new Error('Uso: node scripts/admin-local.mjs start|stop')
+  else if (process.argv[2] === 'link') {
+    const id = process.argv[3]
+    if (!id || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)) {
+      throw new Error('Indica el UUID de un usuario confirmado existente')
+    }
+    const linked = sql(`insert into psico_kass.admin_users(user_id,display_name)
+      select id,'Administración' from auth.users where id='${id}' and email_confirmed_at is not null and is_anonymous is false
+      on conflict (user_id) do update set is_active=true returning true;`)
+    if (linked !== 't') throw new Error('El UUID no corresponde a un usuario local confirmado')
+    console.log('Usuario local vinculado')
+  } else throw new Error('Uso: node scripts/admin-local.mjs start|stop|link <UUID>')
 } catch (error) {
   console.error(error.status !== undefined ? 'Falló una operación del contenedor local de Psico Kass' : error.message)
   process.exitCode = 1
