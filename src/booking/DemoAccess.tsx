@@ -2,6 +2,37 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Button, Card, ErrorState, LoadingState } from '../components/ui'
 import { CommercialError, commercial, type PresenterBooking } from './commercial-api'
 
+export function AuthForm({ onLogin }: { onLogin: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const form = event.currentTarget
+    const values = new FormData(form)
+    setBusy(true)
+    setError('')
+    try {
+      await commercial.login(String(values.get('email')), String(values.get('password')))
+      form.reset()
+      await onLogin()
+    } catch (error) {
+      setError(error instanceof CommercialError && error.status === 429
+        ? 'Espera un momento antes de volver a intentar.'
+        : 'No pudimos iniciar sesión. Revisa tus datos y usa una cuenta confirmada.')
+    } finally { setBusy(false) }
+  }
+  return <Card><form onSubmit={submit}>
+    <h2>Inicia sesión con tu cuenta de prueba</h2>
+    <div className="form-field"><label htmlFor="auth-email">Correo electrónico</label>
+      <input id="auth-email" name="email" type="email" autoComplete="username" required /></div>
+    <div className="form-field"><label htmlFor="auth-password">Contraseña</label>
+      <input id="auth-password" name="password" type="password" autoComplete="current-password" required /></div>
+    {error && <ErrorState>{error}</ErrorState>}
+    <div className="form-actions"><Button type="submit" disabled={busy}>{busy ? 'Iniciando sesión…' : 'Iniciar sesión'}</Button></div>
+  </form></Card>
+}
+
 export function InvitationForm({ onRedeem }: { onRedeem: () => Promise<void> }) {
   const [invite, setInvite] = useState('')
   const [busy, setBusy] = useState(false)

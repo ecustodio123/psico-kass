@@ -10,6 +10,10 @@ const responseHeaders = ['content-type', 'retry-after', 'www-authenticate']
 const cookieName = '__Host-kp-demo'
 const incomingSession = /(?:^|;\s*)__Host-kp-demo=([a-f0-9]{64})(?=;|$)/
 const outgoingSession = /^__Host-kp-demo=([a-f0-9]{64}|)(?=;|$)/
+const authName = '__Host-psico-auth'
+const jwt = '[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+'
+const incomingAuth = new RegExp('(?:^|;\\s*)' + authName + '=(' + jwt + ')(?=;|$)')
+const outgoingAuth = new RegExp('^' + authName + '=(' + jwt + '|)(?=;|$)')
 function error(name: string, status: number) {
   return Response.json({ error: name }, { status, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } })
 }
@@ -30,8 +34,12 @@ export async function onRequest({ request, env }: { request: Request; env: Envir
   }
   const clientIp = request.headers.get('CF-Connecting-IP')
   if (clientIp) headers.set('x-psico-client-ip', clientIp)
-  const session = incomingSession.exec(request.headers.get('cookie') ?? '')
-  if (session) headers.set('cookie', `${cookieName}=${session[1]}`)
+  const incoming = request.headers.get('cookie') ?? ''
+  const session = incomingSession.exec(incoming)
+  const auth = incomingAuth.exec(incoming)
+  const cookiesToSend = [session && `${cookieName}=${session[1]}`,
+    auth && auth[1].length <= 3000 && `${authName}=${auth[1]}`].filter(Boolean)
+  if (cookiesToSend.length) headers.set('cookie', cookiesToSend.join('; '))
 
   try {
     const response = await fetch(upstream + url.pathname + url.search, {
@@ -52,6 +60,13 @@ export async function onRequest({ request, env }: { request: Request; env: Envir
     if (updatedSession) {
       const value = updatedSession[1]
       forwarded.set('set-cookie', `${cookieName}=${value}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${value ? 3600 : 0}`)
+    }
+    for (const cookie of cookies) {
+      const updatedAuth = outgoingAuth.exec(cookie)
+      if (!updatedAuth || updatedAuth[1].length > 3000) continue
+      const expires = Number(/(?:^|;\s*)Max-Age=(\d+)(?=;|$)/i.exec(cookie)?.[1])
+      if (!Number.isSafeInteger(expires) || expires > 3600) continue
+      forwarded.append('set-cookie', `${authName}=${updatedAuth[1]}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${expires}`)
     }
     return new Response(response.body, { status: response.status, headers: forwarded })
   } catch {

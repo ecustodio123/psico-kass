@@ -14,8 +14,9 @@ if target.is_relative_to(root):
     sys.exit('Usa un destino privado fuera del checkout')
 os.umask(0o077)
 manifest = json.loads((release / 'manifest.json').read_text())
-package = 'packages/kafka-pay-core-0.5.0.tgz'
-if (manifest['version'], manifest['apiVersion'], len(manifest['checksums'])) != ('0.5.0', '1', 50):
+version = manifest['version']
+package = f'packages/kafka-pay-core-{version}.tgz'
+if manifest['apiVersion'] != '1' or {'0.5.0': 50, '0.5.1': 55}.get(version) != len(manifest['checksums']):
     sys.exit('Manifiesto DEVS inesperado')
 if hashlib.sha256((release / package).read_bytes()).hexdigest() != manifest['checksums'][package]:
     sys.exit('Core no coincide con el manifiesto DEVS')

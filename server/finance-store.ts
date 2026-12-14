@@ -6,7 +6,7 @@ type Transaction = <T extends readonly (object | undefined)[] = Row[]>(
   template: TemplateStringsArray, ...parameters: readonly ParameterOrFragment<never>[]
 ) => PendingQuery<T>
 
-export interface Actor { subject: string; role: 'buyer' | 'presenter' }
+export interface Actor { subject: string; role: 'buyer' | 'presenter'; email?: string }
 export interface Scope { installation: string; merchant: string; group: string }
 export type Scenario = 'success' | 'rejected' | 'unknown' | 'pending' | 'lost'
 const quotas = {

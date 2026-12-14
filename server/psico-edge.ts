@@ -1,4 +1,6 @@
 import postgres from 'postgres'
+import { authBookingApi } from './auth-booking-api.ts'
+import { supabaseBuyer } from './supabase-buyer.ts'
 import { bookingApi } from './booking-api.ts'
 import { devsConfig } from './culqi-devs.ts'
 import { json, maxBodyBytes, uuid } from './commercial.ts'
@@ -50,10 +52,13 @@ export function hostedCommercial(env: Record<string, string | undefined>) {
   }
   const [recoveryId, recoverySecret, extra] = bearer.split('.')
   const holdMinutes = Number(env.PSICO_HOLD_MINUTES ?? '10')
-  if (env.SUPABASE_URL !== projectUrl || env.KAFKA_DEMO_ORIGIN !== origin || env.KAFKA_DEMO_POOLER_HOST !== pooler
-    || !Object.values(scope).every(value => uuid.test(value)) || !hex.test(bridge) || !hex.test(facade)
-    || !uuid.test(recoveryId) || !hex.test(recoverySecret) || extra !== undefined
-    || new Set([bridge, facade, recoverySecret]).size !== 3
+  const authMode = env.PSICO_BOOKING_PROFILE === 'supabase-auth'
+  const maintenance = env.PSICO_BOOKING_PROFILE === 'maintenance'
+  if (env.SUPABASE_URL !== projectUrl || !hex.test(facade)
+    || !maintenance && !authMode && (env.KAFKA_DEMO_ORIGIN !== origin || env.KAFKA_DEMO_POOLER_HOST !== pooler
+      || !Object.values(scope).every(value => uuid.test(value)) || !hex.test(bridge)
+      || !uuid.test(recoveryId) || !hex.test(recoverySecret) || extra !== undefined
+      || new Set([bridge, facade, recoverySecret]).size !== 3)
     || !ca.startsWith('-----BEGIN CERTIFICATE-----') || !Number.isInteger(holdMinutes) || holdMinutes < 1 || holdMinutes > 120) {
     throw new Error('Configuración de Edge comercial no válida')
   }
@@ -67,14 +72,17 @@ export function hostedCommercial(env: Record<string, string | undefined>) {
       onnotice: () => {},
     })
   }
-  const devs = devsConfig(env)
-  if (devs && (new URL(devs.checkout).protocol !== 'https:' || new URL(devs.checkout).origin === projectUrl
-    || new URL(devs.checkout).origin !== new URL(devs.recovery).origin)) throw new Error('Culqi DEVS requiere otro proyecto')
-  const api = bookingApi(
-    connect(env.PSICO_AGENDA_DATABASE_URL, 'psico_kass_runtime', 3),
-    connect(env.PSICO_FINANCE_DATABASE_URL, 'psico_kass_finance', 2),
-    { scope, holdMinutes, origin, edge: projectUrl + '/functions/v1', bridge, bearer, devs },
-  )
+  const devs = maintenance ? undefined : devsConfig(env)
+  const devsOrigin = devs && new URL(devs.checkout).origin
+  if (devs && (new URL(devs.checkout).protocol !== 'https:' || devsOrigin !== new URL(devs.recovery).origin
+    || (devsOrigin === projectUrl) !== authMode)) throw new Error('Destino DEVS inválido')
+  if (authMode && !devs) throw new Error('Falta la instalación DEVS')
+  const agenda = maintenance ? undefined : connect(env.PSICO_AGENDA_DATABASE_URL, 'psico_kass_runtime', 3)
+  const financial = maintenance ? undefined : connect(env.PSICO_FINANCE_DATABASE_URL, 'psico_kass_finance', 2)
+  const api = !agenda || !financial ? undefined : authMode && devs
+    ? authBookingApi(agenda, financial, holdMinutes,
+      supabaseBuyer(projectUrl, env.SUPABASE_ANON_KEY ?? '', env.PSICO_AUTH_PRESENTER_ID), devs)
+    : bookingApi(agenda, financial, { scope, holdMinutes, origin, edge: projectUrl + '/functions/v1', bridge, bearer, devs })
   return async (request: Request) => {
     if (!equalBearer(request.headers.get('authorization'), facade)) return json({ error: 'unauthorized' }, 401)
     const method = request.method
@@ -86,6 +94,7 @@ export function hostedCommercial(env: Record<string, string | undefined>) {
     const path = route.exec(url.pathname)?.[1]
     if (!path || path.includes('//')) return json({ error: 'not_found' }, 404)
     if (method !== 'GET' && method !== 'POST') return json({ error: 'method_not_allowed' }, 405)
+    if (!api) return json({ error: 'maintenance' }, 503, { 'Retry-After': '300' })
     try {
       const input = method === 'POST' ? await body(request) : undefined
       if (input === null) return json({ error: 'request_too_large' }, 413)

@@ -168,7 +168,7 @@ export function culqiDevs(store: ReturnType<typeof financeStore>, config: DevsCo
     let receipt
     try {
       receipt = await call('checkout/' + booking.reference, config.bridge, actor.subject, { sessionId: key, token: input.token },
-        { 'idempotency-key': key, 'x-kafka-receipt-email': config.receiptEmail })
+        { 'idempotency-key': key, 'x-kafka-receipt-email': actor.email ?? config.receiptEmail })
     } catch {
       return json({ domain, sessionId: key, state: 'unknown' })
     }

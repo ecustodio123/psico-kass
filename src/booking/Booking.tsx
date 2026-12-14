@@ -9,12 +9,13 @@ import { dateLabel, priceLabel } from './format'
 import { emptyContact, validateContact } from './state'
 import { useCommercialAvailability, useCommercialBooking } from './useCommercialBooking'
 import type { AppointmentSlot, Contact } from './types'
-import { InvitationForm, PresenterPanel } from './DemoAccess'
+import { AuthForm, InvitationForm, PresenterPanel } from './DemoAccess'
 import HostedCheckout from './HostedCheckout'
 import { commercial } from './commercial-api'
 
 const DevsCheckout = lazy(() => import('./DevsCheckout'))
 const devsMode = import.meta.env.VITE_PSICO_PAYMENT_PROFILE === 'culqi_devs'
+const authMode = import.meta.env.VITE_PSICO_BOOKING_PROFILE === 'supabase-auth'
 const { professional } = site
 const roots = { selection: '/reservar', contact: '/reservar?paso=datos', payment: '/reservar/pago', confirmation: '/reservar/confirmacion' }
 const stepLabels = ['Horario', 'Datos', 'Pago', 'Confirmación']
@@ -148,7 +149,7 @@ export default function Booking() {
   const staff = location.pathname === '/reservar/equipo'
   const confirmation = location.pathname === roots.confirmation
   const requestedId = confirmation ? new URLSearchParams(location.search).get('reserva') : null
-  const agenda = useCommercialBooking(requestedId, staff)
+  const agenda = useCommercialBooking(requestedId, staff, authMode)
   const [serviceId, setServiceId] = useState('')
   const [selection, setSelection] = useState({ date: '', time: '' })
   const [contactDraft, setContactDraft] = useState(emptyContact)
@@ -229,6 +230,8 @@ export default function Booking() {
 
   if (loading) {
     view = <LoadingState>Cargando la agenda…</LoadingState>
+  } else if (authMode && agenda.needsInvite) {
+    view = <AuthForm onLogin={() => agenda.load()} />
   } else if (staff) {
     if (agenda.role === 'presenter') view = <PresenterPanel devs={devsMode} />
     else if (agenda.needsInvite) view = <InvitationForm onRedeem={() => agenda.load()} />
@@ -300,7 +303,8 @@ export default function Booking() {
     <div className="booking-heading"><h1>{staff ? 'Acceso del equipo' : titles[step]}</h1>
       {!staff && <p className="booking-disclaimer"><Info size={16} aria-hidden="true" />Demostración. Usa datos ficticios. No se realizarán cobros.</p>}</div>
     {!staff && agenda.role === 'buyer' && <BookingStepper step={step} />}
-    {staff && agenda.role === 'presenter' && <div className="session-actions"><Button variant="quiet" onClick={() => void exit('/reservar/equipo')}>Cerrar sesión</Button></div>}
+    {(staff && agenda.role === 'presenter' || authMode && !staff && agenda.role === 'buyer') &&
+      <div className="session-actions"><Button variant="quiet" onClick={() => void exit(staff ? '/reservar/equipo' : roots.selection)}>Cerrar sesión</Button></div>}
     {agenda.error && <ErrorState>{agenda.error}</ErrorState>}
     {view}
     {!staff && catalog && !confirmation && (booking?.status === 'held' || contact || selection.date) && <Button className="cancel-button" variant="quiet"
