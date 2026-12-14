@@ -6,6 +6,7 @@ import { adminAuth } from './auth.ts'
 const ref = 'gazyuzfdmzckxpatuxcq'
 const projectUrl = 'https://' + ref + '.supabase.co'
 const origin = 'https://psico-kass.pages.dev'
+const previewOrigin = 'https://demo-admin.psico-kass.pages.dev'
 const pooler = 'aws-1-sa-east-1.pooler.supabase.com'
 const route = /^\/(?:functions\/v1\/)?psico-admin(\/api\/admin\/[a-z0-9/-]+)$/
 
@@ -74,12 +75,19 @@ export function hostedAdmin(env: Record<string, string | undefined>) {
     if (!path || path.includes('//')) return json({ error: 'not_found' }, 404)
     const method = request.method
     if (!['GET', 'POST', 'PATCH', 'DELETE'].includes(method)) return json({ error: 'method_not_allowed' }, 405)
+    const target = request.headers.get('x-psico-admin-origin') ?? origin
     const source = request.headers.get('origin')
-    if ((source || method !== 'GET') && source !== origin) return json({ error: 'origin_denied' }, 403)
+    if (![origin, previewOrigin].includes(target) || ((source || method !== 'GET') && source !== target)) {
+      return json({ error: 'origin_denied' }, 403)
+    }
+    if (target === previewOrigin && method !== 'GET' &&
+      !(method === 'POST' && ['/api/admin/login', '/api/admin/logout'].includes(path))) {
+      return json({ error: 'method_not_allowed' }, 405)
+    }
     try {
       const body = await readBody(request)
       if (body === null) return json({ error: 'request_too_large' }, 413)
-      return await handle(new Request(origin + path + search, { method, headers: request.headers, body }))
+      return await handle(new Request(target + path + search, { method, headers: request.headers, body }))
     } catch {
       return json({ error: 'unavailable' }, 503)
     }

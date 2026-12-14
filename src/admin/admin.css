@@ -59,7 +59,7 @@
 .adm-caption,.adm-empty { color: var(--adm-muted); }
 .adm-empty { padding: 18px; margin: 0; }
 .adm-metrics,.adm-shortcuts,.adm-fields { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 14px; }
-.adm-metrics { margin-bottom: 18px; }
+.adm-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); margin-bottom: 18px; }
 .adm-metric { display: grid; padding: 18px 22px; gap: 7px; }
 .adm-metric svg,.adm-shortcuts svg { color: var(--adm-plum); }
 .adm-metric span { color: var(--adm-muted); font-weight: 600; }

@@ -16,12 +16,8 @@ export interface AdminBooking {
   amount_minor: number
   duration_minutes: number
   buffer_minutes: number
-  status: string
   starts_at: string
   ends_at: string
-  attendance: 'completed' | 'no_show' | null
-  editable: boolean
-  payment: string
   method: string | null
   environment: 'MOCK' | 'DEVS' | null
   payment_at: string | null

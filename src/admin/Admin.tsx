@@ -1,5 +1,5 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
-import { CalendarDays, CalendarClock, ClipboardList, CreditCard, House, LogOut, Plus, Search, ArrowRight, Clock3, X } from 'lucide-react'
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { CalendarDays, CalendarClock, ClipboardList, CreditCard, House, LogOut, Plus, Search, ArrowRight, X } from 'lucide-react'
 import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import type { AdminAvailability, AdminBooking, AdminService, AvailabilityException, WeeklyInterval } from '../../shared/admin/types'
 import './admin.css'
@@ -24,13 +24,6 @@ const messages: Record<string, string> = {
   slot_unavailable: 'Ese horario ya no está disponible.',
   checkout_price_limit: 'El precio debe coincidir con el vigente en el checkout. Puedes guardar otro precio con el servicio inactivo.',
   not_found: 'No se encontró el registro.',
-}
-const status: Record<string, string> = {
-  held: 'Pendiente', expired: 'Vencida', cancelled: 'Cancelada', confirmed: 'Confirmada',
-  paid_pending_resolution: 'Por resolver', refunded: 'Devuelta', completed: 'Completada', no_show: 'Inasistencia',
-  none: 'Sin iniciar', pending: 'Pendiente', review: 'En revisión', declined: 'Rechazado', paid: 'Verificado',
-  refund_requested: 'Devolución solicitada', refund_pending: 'Devolución pendiente', refund_partial: 'Devolución parcial',
-  refund_total: 'Devolución total', refund_review_required: 'Devolución en revisión',
 }
 const money = new Intl.NumberFormat('es-PE', { style: 'currency', currency: 'PEN' })
 const dates = new Intl.DateTimeFormat('es-PE', { timeZone: 'America/Lima', dateStyle: 'medium' })
@@ -65,10 +58,16 @@ function useData<T>(path: string) {
   useEffect(() => {
     const controller = new AbortController()
     setState({})
-    api<T>(path, 'GET', undefined, controller.signal).then(value => setState({ value })).catch(error => {
+    queueMicrotask(async () => {
       if (controller.signal.aborted) return
-      if (error instanceof AdminError && [401, 403].includes(error.status)) navigate('/admin/login', { replace: true })
-      else setState({ error: error.message })
+      try {
+        const value = await api<T>(path, 'GET', undefined, controller.signal)
+        if (!controller.signal.aborted) setState({ value })
+      } catch (error) {
+        if (controller.signal.aborted) return
+        if (error instanceof AdminError && [401, 403].includes(error.status)) navigate('/admin/login', { replace: true })
+        else setState({ error: error instanceof Error ? error.message : 'No se pudo cargar.' })
+      }
     })
     return () => controller.abort()
   }, [path, version, navigate])
@@ -103,10 +102,6 @@ function Notice({ children }: { children: ReactNode }) {
 function ReadState({ error }: { error?: string }) {
   return error ? <Notice>{error}</Notice> : <p role="status" className="adm-empty">Cargando…</p>
 }
-function Pill({ state }: { state: string }) {
-  return <span className="adm-pill" data-state={state}>{status[state] ?? state}</span>
-}
-
 function Login({ onLogin }: { onLogin: (account: Account) => void }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -140,15 +135,14 @@ function Login({ onLogin }: { onLogin: (account: Account) => void }) {
 }
 
 function Home({ name }: Account) {
-  const { value, error } = useData<{ counts: { today: number; upcoming: number; pending: number }; upcoming: AdminBooking[] }>('home')
+  const { value, error } = useData<{ counts: { today: number; upcoming: number }; upcoming: AdminBooking[] }>('home')
   return <>
     <h1>Hola, {name.split(' ')[0]}</h1>
     <p className="adm-intro">Consulta la agenda y gestiona tus próximas sesiones.</p>
     {value ? <>
       <div className="adm-metrics">
         {([{ label: 'Citas de hoy', value: value.counts.today, icon: CalendarDays },
-          { label: 'Próximas confirmadas', value: value.counts.upcoming, icon: CalendarClock },
-          { label: 'Reservas pendientes', value: value.counts.pending, icon: Clock3 }]).map(item =>
+          { label: 'Próximas confirmadas', value: value.counts.upcoming, icon: CalendarClock }]).map(item =>
           <div className="adm-card adm-metric" key={item.label}><item.icon size={20} /><span>{item.label}</span><strong>{item.value}</strong></div>)}
       </div>
       <section className="adm-card adm-section">
@@ -165,7 +159,6 @@ function Home({ name }: Account) {
 
 function BookingDetail({ item, close, refresh }: { item: AdminBooking; close: () => void; refresh: () => void }) {
   const { save, busy, message } = useSave(() => { close(); refresh() })
-  const [action, setAction] = useState('')
   return <section className="adm-card adm-section" aria-label="Detalle de la cita">
     <div className="adm-row"><h2>Detalle de la cita</h2><button type="button" onClick={close} aria-label="Cerrar detalle"><X size={18} /></button></div>
     <dl className="adm-detail">
@@ -174,27 +167,10 @@ function BookingDetail({ item, close, refresh }: { item: AdminBooking; close: ()
       <div><dt>Fecha y hora</dt><dd>{date(item.starts_at)} · {clock(item.starts_at)}</dd></div>
       <div><dt>Duración y pausa</dt><dd>{item.duration_minutes} min + {item.buffer_minutes} min</dd></div>
       <div><dt>Importe</dt><dd>{money.format(item.amount_minor / 100)}</dd></div>
-      <div><dt>Cita</dt><dd><Pill state={item.status === 'confirmed' && item.attendance ? item.attendance : item.status} /></dd></div>
-      <div><dt>Pago</dt><dd><Pill state={item.payment} /></dd></div>
     </dl>
-    {item.editable && <div className="adm-actions">
-      <button type="button" onClick={() => setAction('reschedule')}>Reprogramar</button>
-      <button type="button" className="adm-danger" onClick={() => setAction('cancel')}>Cancelar reserva</button>
-    </div>}
-    {item.status === 'confirmed' && new Date(item.ends_at).getTime() <= Date.now() && <div className="adm-actions">
+    {new Date(item.ends_at).getTime() <= Date.now() && <div className="adm-actions">
       <button type="button" disabled={busy} onClick={() => save('bookings/' + item.id, 'PATCH', { action: 'completed' })}>Marcar completada</button>
       <button type="button" disabled={busy} onClick={() => save('bookings/' + item.id, 'PATCH', { action: 'no_show' })}>Marcar inasistencia</button>
-    </div>}
-    {action === 'reschedule' && <form className="adm-inline" onSubmit={event => {
-      event.preventDefault()
-      void save('bookings/' + item.id, 'PATCH', { action, ...formValues(event) })
-    }}>
-      <label>Nueva fecha<input name="day" type="date" required /></label>
-      <label>Nueva hora (Lima)<input name="time" type="time" required /></label>
-      <button className="adm-primary" disabled={busy}>Guardar horario</button>
-    </form>}
-    {action === 'cancel' && <div className="adm-inline"><p>Se liberará el horario de esta reserva.</p>
-      <button type="button" className="adm-danger" disabled={busy} onClick={() => save('bookings/' + item.id, 'PATCH', { action })}>Confirmar cancelación</button>
     </div>}
     <Notice>{message}</Notice>
   </section>
@@ -207,7 +183,7 @@ function Bookings({ payments = false }: { payments?: boolean }) {
   const item = value?.find(item => item.id === selected)
   return <>
     <h1>{payments ? 'Pagos' : 'Citas'}</h1>
-    <p className="adm-intro">{payments ? 'Consulta los pagos recientes y su estado.' : 'Consulta la agenda y gestiona las reservas y la asistencia.'}</p>
+    <p className="adm-intro">{payments ? 'Consulta los pagos exitosos verificados.' : 'Consulta la agenda de citas confirmadas.'}</p>
     {!payments && <form className="adm-card adm-inline adm-filters" onSubmit={event => {
       event.preventDefault()
       const values = formValues(event)
@@ -216,23 +192,20 @@ function Bookings({ payments = false }: { payments?: boolean }) {
     }} onReset={() => { setQuery(''); select(undefined) }}>
       <label>Código de reserva<input name="search" type="search" placeholder="Buscar por código" maxLength={36} /></label>
       <label>Fecha<input name="day" type="date" /></label>
-      <label>Estado de cita<select name="status"><option value="">Todos</option>
-        {['held', 'confirmed', 'expired', 'cancelled', 'paid_pending_resolution', 'refunded'].map(key => <option key={key} value={key}>{status[key]}</option>)}
-      </select></label>
       <button className="adm-primary"><Search size={16} /> Filtrar</button><button type="reset">Limpiar</button>
     </form>}
     {item && !payments && <BookingDetail key={item.id} item={item} close={() => select(undefined)} refresh={refresh} />}
     {value ? <div className="adm-card adm-table">
       {value.length ? <table className={payments ? undefined : 'adm-appointments-table'}><thead><tr>
         <th>Reserva</th><th>{payments ? 'Fecha del registro' : 'Fecha de cita'}</th>
-        <th>Importe</th><th>{payments ? 'Estado de cita' : 'Estado'}</th>
-        {payments ? <><th>Estado del pago</th><th>Método</th><th>Ambiente</th></> : <th>Acciones</th>}
+        <th>Importe</th>
+        {payments ? <><th>Método</th><th>Ambiente</th></> : <th>Acciones</th>}
       </tr></thead><tbody>{value.map(row => <tr key={row.id}>
         <td><strong>{row.service_name}</strong><small className="adm-reference" title={row.reference}>{row.code}</small></td>
         <td>{payments && !row.payment_at ? '—' : date(row.payment_at && payments ? row.payment_at : row.starts_at)}
           {!payments && <small>{clock(row.starts_at)} · {row.duration_minutes} min</small>}</td>
-        <td>{money.format(row.amount_minor / 100)}</td><td><Pill state={row.status === 'confirmed' && row.attendance ? row.attendance : row.status} /></td>
-        {payments ? <><td><Pill state={row.payment} /></td>
+        <td>{money.format(row.amount_minor / 100)}</td>
+        {payments ? <>
           <td>{row.method === 'card' ? 'Tarjeta' : row.method === 'yape' ? 'Yape' : '—'}</td><td>{row.environment ?? '—'}</td></>
           : <td><button type="button" onClick={() => select(row.id)}>Ver detalle<span className="adm-sr"> de {row.reference}</span></button></td>}
       </tr>)}</tbody></table> : <p className="adm-empty">{payments ? 'No se encontraron pagos.' : 'No se encontraron citas.'}</p>}
@@ -366,7 +339,7 @@ function Availability() {
         {value.exceptions.length ? <div className="adm-table"><table><thead><tr><th>Fecha</th><th>Horario</th><th>Motivo</th><th>Citas confirmadas</th><th>Acciones</th></tr></thead>
           <tbody>{value.exceptions.map(row => <tr key={row.id}><td>{row.day}</td>
             <td>{row.opens === '00:00' && row.closes === '24:00' ? 'Todo el día' : row.opens + ' a ' + row.closes}</td>
-            <td>{row.reason || '—'}</td><td>{row.affected ? <Pill state={row.affected === 1 ? '1 cita coincide' : row.affected + ' citas coinciden'} /> : 'Ninguna'}</td>
+            <td>{row.reason || '—'}</td><td>{row.affected ? <span className="adm-pill">{row.affected === 1 ? '1 cita coincide' : row.affected + ' citas coinciden'}</span> : 'Ninguna'}</td>
             <td><div className="adm-actions"><button onClick={() => setEditing(row.id)}>Editar</button>
               {deleting === row.id
                 ? <button className="adm-danger" disabled={busy} onClick={() => save('exceptions/' + row.id, 'DELETE')}>Confirmar eliminación</button>
@@ -381,6 +354,7 @@ function Availability() {
 export default function Admin() {
   const [account, setAccount] = useState<Account | null>()
   const [sessionError, setSessionError] = useState('')
+  const justSignedIn = useRef(false)
   const location = useLocation()
   const navigate = useNavigate()
   const onLogin = location.pathname === '/admin/login'
@@ -393,6 +367,11 @@ export default function Admin() {
       setAccount(null)
       return
     }
+    if (justSignedIn.current) {
+      justSignedIn.current = false
+      return
+    }
+    setSessionError('')
     const controller = new AbortController()
     api<Account>('session', 'GET', undefined, controller.signal).then(setAccount).catch(error => {
       if (controller.signal.aborted) return
@@ -404,7 +383,7 @@ export default function Admin() {
   useEffect(() => {
     document.title = (links.find(link => link.to === location.pathname)?.name ?? 'Acceso') + ' | Administración Psico Kass'
   }, [location.pathname])
-  if (onLogin) return <Login onLogin={setAccount} />
+  if (onLogin) return <Login onLogin={next => { justSignedIn.current = true; setAccount(next) }} />
   if (sessionError) return <main id="contenido" className="adm-login"><Notice>{sessionError}</Notice></main>
   if (account === null) return <Navigate to="/admin/login" replace />
   if (!account) return <main id="contenido" className="adm-login"><ReadState /></main>

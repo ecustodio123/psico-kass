@@ -28,30 +28,21 @@ function scopeMatch(tx: Tx, scope: Scope | undefined) {
 }
 
 function listBookings(tx: Tx, mock: Scope, devs: Scope | undefined, visible: BookingVisibility,
-  filters: { search?: string; day?: string | null; status?: string | null; payments?: boolean; upcoming?: boolean }) {
-  const state = tx`(case when b.status='held' and a.expires_at<=statement_timestamp() then 'expired' else b.status end)`
+  filters: { search?: string; day?: string | null; payments?: boolean; upcoming?: boolean }) {
   return tx<AdminBooking[]>`
-    select b.id,b.reference,upper(left(coalesce(b.confirmation_reference,b.reference)::text,8)) as code,b.service_name,b.amount_minor,b.duration_minutes,b.buffer_minutes,b.attendance,
-      ${state} as status,a.starts_at,a.ends_at,
-      (${state}='held' and b.checkout_started_at is null and not b.financial_dispatch_blocked) as editable,
-      case when b.refund_status is not null then 'refund_' || b.refund_status
-        when b.capture_proof_id is not null then 'paid'
-        when b.financial_dispatch_blocked then 'review'
-        when i.phase='rejected' then 'declined'
-        when b.checkout_started_at is not null then 'pending' else 'none' end as payment,
-      i.method,case when ${scopeMatch(tx, mock)} then 'MOCK' when ${scopeMatch(tx, devs)} then 'DEVS' end as environment,
-      coalesce(b.confirmed_at,i.created_at,b.checkout_started_at) as payment_at
+    select b.id,b.reference,upper(left(coalesce(b.confirmation_reference,b.reference)::text,8)) as code,b.service_name,b.amount_minor,b.duration_minutes,b.buffer_minutes,
+      a.starts_at,a.ends_at,
+      ${filters.payments ? tx`i.method,case when ${scopeMatch(tx, mock)} then 'MOCK' when ${scopeMatch(tx, devs)} then 'DEVS' end as environment,
+        b.confirmed_at as payment_at` : tx`null as method,null as environment,null as payment_at`}
     from psico_kass.bookings b join psico_kass.allocations a on a.booking_id=b.id and a.version=b.current_version
-    left join lateral (select method,phase,created_at from psico_kass.payment_intents p where p.booking_id=b.id
-      order by (p.attempt_id is not distinct from b.verified_attempt_id and b.verified_attempt_id is not null) desc,
-        p.created_at desc limit 1) i on true
-    where ${visible(tx)}
+    ${filters.payments ? tx`join psico_kass.payment_intents i on i.booking_id=b.id
+      and i.attempt_id=b.verified_attempt_id and i.phase='verified'` : tx``}
+    where b.status='confirmed' and ${visible(tx)}
       ${filters.search ? tx`and (strpos(b.reference::text,${filters.search.toLowerCase()})>0 or strpos(coalesce(b.confirmation_reference::text,''),${filters.search.toLowerCase()})>0)` : tx``}
       ${filters.day ? tx`and (a.starts_at at time zone ${zone})::date=${filters.day}::date` : tx``}
-      ${filters.status ? tx`and ${state}=${filters.status}` : tx``}
-      ${filters.payments ? tx`and b.checkout_started_at is not null` : tx``}
-      ${filters.upcoming ? tx`and b.status='confirmed' and a.starts_at>=statement_timestamp()` : tx``}
-    order by ${filters.upcoming ? tx`a.starts_at asc` : tx`a.starts_at desc`},b.id
+      ${filters.payments ? tx`and b.capture_proof_id is not null and b.refund_status is null` : tx``}
+      ${filters.upcoming ? tx`and a.starts_at>=statement_timestamp()` : tx``}
+    order by ${filters.payments ? tx`b.confirmed_at desc` : filters.upcoming ? tx`a.starts_at asc` : tx`a.starts_at desc`},b.id
     limit ${filters.upcoming ? 8 : 150}
   `
 }
@@ -61,24 +52,21 @@ async function bookings(tx: Tx, request: Request, path: string, mock: Scope, vis
   if (request.method === 'GET') {
     if (path === 'home') {
       const [counts] = await tx`
-        select count(*) filter (where b.status='confirmed' and (a.starts_at at time zone ${zone})::date
+        select count(*) filter (where (a.starts_at at time zone ${zone})::date
           =(statement_timestamp() at time zone ${zone})::date)::int as today,
-          count(*) filter (where b.status='confirmed' and a.starts_at>=statement_timestamp())::int as upcoming,
-          count(*) filter (where b.status='held' and a.expires_at>statement_timestamp())::int as pending
+          count(*) filter (where a.starts_at>=statement_timestamp())::int as upcoming
         from psico_kass.bookings b join psico_kass.allocations a on a.booking_id=b.id and a.version=b.current_version
-        where ${visible(tx)}
+        where b.status='confirmed' and ${visible(tx)}
       `
       return json({ counts, upcoming: await listBookings(tx, mock, devs, visible, { upcoming: true }) })
     }
     if (path !== 'bookings' && path !== 'payments') return json({ error: 'not_found' }, 404)
     const day = url.searchParams.get('day')
-    const status = url.searchParams.get('status')
     const search = url.searchParams.get('search') ?? ''
-    if ((day && !validDay(day)) || search.length > 36 || status &&
-      !['held', 'expired', 'cancelled', 'confirmed', 'paid_pending_resolution', 'refunded'].includes(status)) {
+    if ((day && !validDay(day)) || search.length > 36) {
       return json({ error: 'invalid_request' }, 400)
     }
-    return json(await listBookings(tx, mock, devs, visible, { search, day, status, payments: path === 'payments' }))
+    return json(await listBookings(tx, mock, devs, visible, { search, day, payments: path === 'payments' }))
   }
 
   const id = path.split('/')[1] ?? ''
