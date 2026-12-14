@@ -5,9 +5,9 @@ export class CommercialError extends Error {
   constructor(readonly code: string, readonly status = 503) { super(code) }
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+async function request<T>(path: string, init?: RequestInit, prefix = '/api/commercial'): Promise<T> {
   try {
-    const response = await fetch(`/api/commercial${path}`, { ...init, cache: 'no-store', credentials: 'same-origin' })
+    const response = await fetch(prefix + path, { ...init, cache: 'no-store', credentials: 'same-origin' })
     if (!response.headers.get('content-type')?.includes('application/json')) throw new CommercialError('unavailable')
     const data = await response.json()
     if (!response.ok) throw new CommercialError(typeof data?.error === 'string' ? data.error : 'unavailable', response.status)
@@ -39,10 +39,10 @@ export const commercial = {
     ...post({ method }), headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
   }),
   invite: () => request<{ invite: string }>('/presenter/invites', { method: 'POST' }),
-  presenterBookings: () => request<PresenterBooking[]>('/presenter/bookings'),
-  presenterAction: (id: string, action: string, input?: object) => request<{
+  presenterBookings: (devs = false) => request<PresenterBooking[]>('/presenter/bookings', undefined, devs ? '/api/kafka-pay' : undefined),
+  presenterAction: (id: string, action: string, input?: object, devs = false) => request<{
     status?: string; observation?: { state: string; eligible: boolean; refunds: string } | null
-  }>(`/presenter/bookings/${id}/${action}`, input ? post(input) : { method: 'POST' }),
+  }>(`/presenter/bookings/${id}/${action}`, input ? post(input) : { method: 'POST' }, devs ? '/api/kafka-pay' : undefined),
   services: () => request<CommercialService[]>('/services'),
   professionals: () => request<Professional[]>('/professionals'),
   availability: (service: CommercialService) => request<Availability>(

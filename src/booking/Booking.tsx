@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { ArrowLeft, ArrowRight, CalendarDays, Check, Clock3, Info, Monitor, ShieldCheck } from 'lucide-react'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { Button, Card, Container, Dialog, EmptyState, ErrorState, LoadingState, Portrait } from '../components/ui'
@@ -13,6 +13,8 @@ import { InvitationForm, PresenterPanel } from './DemoAccess'
 import HostedCheckout from './HostedCheckout'
 import { commercial } from './commercial-api'
 
+const DevsCheckout = lazy(() => import('./DevsCheckout'))
+const devsMode = import.meta.env.VITE_PSICO_PAYMENT_PROFILE === 'culqi_devs'
 const { professional } = site
 const roots = { selection: '/reservar', contact: '/reservar?paso=datos', payment: '/reservar/pago', confirmation: '/reservar/confirmacion' }
 const stepLabels = ['Horario', 'Datos', 'Pago', 'Confirmación']
@@ -117,7 +119,7 @@ function HoldStatus({ booking, remaining, recovered }: {
     : 'El horario volvió a estar disponible si nadie lo tomó.'}</ErrorState>
   if (booking.status === 'paid_pending_resolution') return <p className="hold-status" role="status">{['requested','pending'].includes(booking.refundStatus ?? '')
     ? 'Devolución simulada pendiente de verificación.'
-    : 'El pago se confirmó después del vencimiento. El equipo debe gestionar otro horario o una devolución.'}</p>
+    : 'El pago se confirmó después del vencimiento. El equipo puede revisar el pago y gestionar otro horario.'}</p>
   if (booking.status === 'refunded') return <p className="hold-status" role="status">Devolución simulada completada.</p>
   if (booking.status === 'confirmed') return null
   if (booking.status === 'cancelled') return <p className="hold-status" role="status">Reserva temporal cancelada.</p>
@@ -132,7 +134,8 @@ function Checkout({ booking, remaining, recovered, onBack, onUpdate }: {
       <HoldStatus booking={booking} remaining={remaining} recovered={recovered} />
       {(booking.status === 'held' && (remaining > 0 || booking.financialBlocked)
         || booking.status === 'expired' && booking.financialBlocked) &&
-        <HostedCheckout key={booking.id} id={booking.id} onUpdate={onUpdate} />}
+        (devsMode ? <Suspense fallback={<LoadingState>Preparando el pago…</LoadingState>}><DevsCheckout key={booking.id} id={booking.id} /></Suspense>
+          : <HostedCheckout key={booking.id} id={booking.id} onUpdate={onUpdate} />)}
       <p className="booking-help payment-note"><ShieldCheck size={17} aria-hidden="true" />El pago simulado se verifica antes de confirmar la cita.</p>
       <div className="form-actions"><Button variant="quiet" onClick={onBack}><ArrowLeft size={16} aria-hidden="true" />Volver</Button></div>
     </div>
@@ -227,7 +230,7 @@ export default function Booking() {
   if (loading) {
     view = <LoadingState>Cargando la agenda…</LoadingState>
   } else if (staff) {
-    if (agenda.role === 'presenter') view = <PresenterPanel />
+    if (agenda.role === 'presenter') view = <PresenterPanel devs={devsMode} />
     else if (agenda.needsInvite) view = <InvitationForm onRedeem={() => agenda.load()} />
     else view = <Button onClick={() => void agenda.load()}>Volver a intentar</Button>
   } else if (agenda.role === 'presenter') {

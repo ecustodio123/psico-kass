@@ -103,7 +103,7 @@ test('contrato comercial HTTP y PostgreSQL real', async t => {
         assert.equal(result.status, 200)
         assert.deepEqual(result.body, { role: 'buyer' })
         const cookie = result.headers.get('set-cookie')
-        assert.match(cookie, /^kp-demo-local=[a-f0-9]{64}; Path=\/api\/commercial; HttpOnly; SameSite=Strict; Max-Age=3600$/)
+        assert.match(cookie, /^kp-demo-local=[a-f0-9]{64}; Path=\/api; HttpOnly; SameSite=Strict; Max-Age=3600$/)
         return cookie.split(';')[0]
       }
       const guest = await createGuest()

@@ -1,12 +1,13 @@
 import postgres from 'postgres'
 import { bookingApi } from './booking-api.ts'
+import { devsConfig } from './culqi-devs.ts'
 import { json, maxBodyBytes, uuid } from './commercial.ts'
 
 const ref = 'gazyuzfdmzckxpatuxcq'
 const origin = 'https://psico-kass.pages.dev'
 const projectUrl = `https://${ref}.supabase.co`
 const pooler = 'aws-1-sa-east-1.pooler.supabase.com'
-const route = /^\/(?:functions\/v1\/)?psico-commercial(\/api\/commercial\/[a-z0-9/-]+)$/i
+const route = /^\/(?:functions\/v1\/)?psico-commercial(\/api\/(?:commercial|kafka-pay)\/[a-z0-9/-]+)$/i
 const hex = /^[a-f0-9]{64}$/
 
 function equalBearer(header: string | null, token: string) {
@@ -66,10 +67,13 @@ export function hostedCommercial(env: Record<string, string | undefined>) {
       onnotice: () => {},
     })
   }
+  const devs = devsConfig(env)
+  if (devs && (new URL(devs.checkout).protocol !== 'https:' || new URL(devs.checkout).origin === projectUrl
+    || new URL(devs.checkout).origin !== new URL(devs.recovery).origin)) throw new Error('Culqi DEVS requiere otro proyecto')
   const api = bookingApi(
     connect(env.PSICO_AGENDA_DATABASE_URL, 'psico_kass_runtime', 3),
     connect(env.PSICO_FINANCE_DATABASE_URL, 'psico_kass_finance', 2),
-    { scope, holdMinutes, origin, edge: projectUrl + '/functions/v1', bridge, bearer },
+    { scope, holdMinutes, origin, edge: projectUrl + '/functions/v1', bridge, bearer, devs },
   )
   return async (request: Request) => {
     if (!equalBearer(request.headers.get('authorization'), facade)) return json({ error: 'unauthorized' }, 401)

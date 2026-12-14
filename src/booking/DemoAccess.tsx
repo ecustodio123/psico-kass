@@ -35,8 +35,8 @@ const scenarios = [
   ['pending','Pendiente'],['lost','Respuesta perdida conciliable'],
 ]
 
-function PresenterActions({ record, run, busy }: {
-  record: PresenterBooking; busy: boolean; run: (action: string, input?: object) => Promise<void>
+function PresenterActions({ record, run, busy, devs }: {
+  record: PresenterBooking; busy: boolean; devs: boolean; run: (action: string, input?: object) => Promise<void>
 }) {
   const [date, setDate] = useState('')
   const [time, setTime] = useState('')
@@ -45,15 +45,15 @@ function PresenterActions({ record, run, busy }: {
     <h2>{record.slot}</h2><p><strong>{record.status}</strong> {record.financialBlocked ? '· Pago bloqueado' : ''}
       {record.refundStatus ? ` · Devolución ${record.refundStatus}` : ''}</p>
     <p>Referencia <code>{record.reference}</code></p>
-    <div className="form-field"><label htmlFor={`scenario-${record.id}`}>Escenario del próximo intento</label>
+    {!devs && <div className="form-field"><label htmlFor={`scenario-${record.id}`}>Escenario del próximo intento</label>
       <select id={`scenario-${record.id}`} value={record.scenario} disabled={busy || record.financialBlocked || record.status !== 'held'}
         onChange={event => void run('scenario', { scenario: event.target.value })}>
         {scenarios.map(([key,label]) => <option key={key} value={key}>{label}</option>)}
-      </select></div>
+      </select></div>}
     <div className="presenter-actions">
       <Button variant="outline" disabled={busy} onClick={() => void run('recover')}>Consultar evidencia</Button>
-      <Button variant="outline" disabled={busy} onClick={() => void run('reconcile')}>Conciliar en Kafka Pay</Button>
-      <Button variant="quiet" disabled={busy} onClick={() => void run('revoke')}>Revocar sesión del comprador</Button>
+      {(!devs || import.meta.env.DEV) && <Button variant="outline" disabled={busy} onClick={() => void run('reconcile')}>Conciliar en Kafka Pay</Button>}
+      {!devs && <Button variant="quiet" disabled={busy} onClick={() => void run('revoke')}>Revocar sesión del comprador</Button>}
     </div>
     {record.status === 'paid_pending_resolution' && <details>
       <summary>Resolver pago tardío</summary>
@@ -65,20 +65,20 @@ function PresenterActions({ record, run, busy }: {
         <label className="consent"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} />El comprador aceptó el nuevo horario.</label>
         <div className="presenter-actions">
           <Button type="submit" disabled={busy || !consent || Boolean(record.refundStatus)}>Reasignar la cita</Button>
-          <Button variant="outline" disabled={busy} onClick={() => void run('refund')}>Devolver pago MOCK</Button>
+          {!devs && <Button variant="outline" disabled={busy} onClick={() => void run('refund')}>Devolver pago MOCK</Button>}
         </div>
       </form>
     </details>}
   </Card>
 }
 
-export function PresenterPanel() {
+export function PresenterPanel({ devs = false }: { devs?: boolean }) {
   const [bookings, setBookings] = useState<PresenterBooking[]>()
   const [busy, setBusy] = useState(false)
   const [invite, setInvite] = useState('')
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
-  const load = () => commercial.presenterBookings().then(setBookings)
+  const load = () => commercial.presenterBookings(devs).then(setBookings)
   useEffect(() => { void load().catch(() => setError('No pudimos consultar las reservas de este grupo.')) }, [])
 
   async function execute(work: () => Promise<void>) {
@@ -93,7 +93,7 @@ export function PresenterPanel() {
     } finally { setBusy(false) }
   }
   return <section aria-label="Herramientas de presentación">
-    <p>Los escenarios se aplican en el servidor. Las conciliaciones y devoluciones son simuladas.</p>
+    <p>{devs ? 'Consulta las reservas de tarjeta de prueba y resuelve confirmaciones tardías.' : 'Los escenarios se aplican en el servidor. Las conciliaciones y devoluciones son simuladas.'}</p>
     <div className="presenter-actions">
       <Button disabled={busy} onClick={() => void execute(async () => setInvite((await commercial.invite()).invite))}>Crear invitación de comprador</Button>
       <Button variant="outline" disabled={busy} onClick={() => void execute(load)}>Actualizar reservas</Button>
@@ -104,9 +104,9 @@ export function PresenterPanel() {
     {message && <p role="status" className="hold-status">{message}</p>}
     {!bookings && !error && <LoadingState>Consultando las reservas del grupo…</LoadingState>}
     {bookings?.length === 0 && <p>Las reservas aparecen al abrir su checkout.</p>}
-    {bookings?.map(item => <PresenterActions key={item.id} record={item} busy={busy}
+    {bookings?.map(item => <PresenterActions key={item.id} record={item} busy={busy} devs={devs}
       run={(action, input) => execute(async () => {
-        const result = await commercial.presenterAction(item.id, action, input)
+        const result = await commercial.presenterAction(item.id, action, input, devs)
         setMessage(result.observation ? `Evidencia: ${result.observation.state}. Reserva: ${result.status}.` : 'Operación completada.')
         await load()
       })} />)}

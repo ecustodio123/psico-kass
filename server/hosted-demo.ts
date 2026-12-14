@@ -42,7 +42,7 @@ export function hostedDemo(store: ReturnType<typeof financeStore>, configuration
   const { origin, edge, bridge, bearer } = configuration
   const secure = new URL(origin).protocol === 'https:'
   const cookieName = secure ? '__Host-kp-demo' : 'kp-demo-local'
-  const cookieScope = secure ? 'Path=/; Secure' : 'Path=/api/commercial'
+  const cookieScope = secure ? 'Path=/; Secure' : 'Path=/api'
   const cookieValue = (value: string, age: number) =>
     `${cookieName}=${value}; ${cookieScope}; HttpOnly; SameSite=Strict; Max-Age=${age}`
   const identityRequests = new WeakMap<Request, Promise<{ actor: Actor; token: string; publicBuyer: boolean } | null>>()
@@ -279,7 +279,7 @@ export function hostedDemo(store: ReturnType<typeof financeStore>, configuration
           checkLimit(await store.takeLimit('hold_ip', await clientFingerprint(address)))
         }
       }
-      if (!presenterRoute && !financeRoute) return agenda(request)
+      if (!presenterRoute && !financeRoute) return await agenda(request)
       if (!current) throw new FinanceError('authentication_required', 401)
       const { actor, token } = current
 

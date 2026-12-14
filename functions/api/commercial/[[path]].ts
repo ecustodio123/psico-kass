@@ -21,7 +21,7 @@ export async function onRequest({ request, env }: { request: Request; env: Envir
     return error('origin_denied', 403)
   }
   if (request.method !== 'GET' && request.method !== 'POST') return error('method_not_allowed', 405)
-  if (!/^\/api\/commercial\/[a-z0-9/-]+$/i.test(url.pathname) || url.pathname.includes('//')) return error('not_found', 404)
+  if (!/^\/api\/(?:commercial|kafka-pay)\/[a-z0-9/-]+$/i.test(url.pathname) || url.pathname.includes('//')) return error('not_found', 404)
   if (env.PSICO_COMMERCIAL_URL !== upstream || !/^[a-f0-9]{64}$/.test(env.PSICO_FACADE_KEY)) return error('unavailable', 503)
   const headers = new Headers({ authorization: 'Bearer ' + env.PSICO_FACADE_KEY })
   for (const key of allowed) {

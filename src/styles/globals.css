@@ -355,3 +355,13 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--plum); width: 
 .session-actions { justify-content: flex-end; }
 .presenter-record { margin-block: 1rem; }
 .presenter-record code, .confirmation-reference code { overflow-wrap: anywhere; }
+
+.psico-checkout.kp-commercial { padding: clamp(1rem, 3vw, 1.6rem); border: 1px solid var(--line); border-radius: var(--radius); }
+.psico-checkout.kp-commercial h1 { font-size: clamp(1.6rem, 4vw, 2.25rem); }
+.psico-checkout .kp-commercial__layout { grid-template-columns: minmax(0, 1fr); }
+.checkout-grid:has(.kp-commercial) .summary-price { display: none; }
+.psico-checkout .kp-commercial__provider fieldset { display: grid; gap: .7rem; margin: 0 .9rem .9rem; }
+.psico-checkout .kp-commercial__provider legend { color: var(--plum); padding-bottom: .5rem; font-size: .85rem; }
+.psico-checkout .kp-commercial__provider label { display: grid; gap: .25rem; }
+.psico-checkout .kp-commercial__provider select { border: 1px solid var(--line-control); border-radius: .5rem; padding: .55rem; }
+.psico-checkout .kp-commercial__provider button { background: var(--plum); color: var(--paper); min-height: 2.85rem; border-radius: 2rem; }

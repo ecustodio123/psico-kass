@@ -2,6 +2,7 @@ import { createServer } from 'node:http'
 import postgres from 'postgres'
 import { json, maxBodyBytes, uuid } from './commercial.ts'
 import { bookingApi } from './booking-api.ts'
+import { devsConfig } from './culqi-devs.ts'
 
 const port = Number(process.env.PSICO_API_PORT ?? 43919)
 const databasePort = Number(process.env.PSICO_DB_PORT ?? 55493)
@@ -34,6 +35,7 @@ const financeSql = postgres({
 })
 const handle = bookingApi(sql, financeSql, {
   holdMinutes, scope, bridge, bearer: `${recoveryId}.${recoverySecret}`,
+  devs: devsConfig(process.env, true),
   origin: 'http://127.0.0.1:43871', edge: 'http://127.0.0.1:43921/functions/v1',
 })
 

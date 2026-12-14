@@ -26,8 +26,9 @@
   "private": true,
   "dependencies": {
     "@date-fns/tz": "^1.5.0",
-    "@kafka-pay/core": "file:vendor/kafka-pay/kafka-pay-core-0.4.0.tgz",
-    "@kafka-pay/react": "file:vendor/kafka-pay/kafka-pay-react-0.4.0.tgz",
+    "@kafka-pay/core": "file:vendor/kafka-pay/0.5.0/kafka-pay-core-0.5.0.tgz",
+    "@kafka-pay/provider-culqi": "file:vendor/kafka-pay/0.5.0/kafka-pay-provider-culqi-0.5.0.tgz",
+    "@kafka-pay/react": "file:vendor/kafka-pay/0.5.0/kafka-pay-react-0.5.0.tgz",
     "date-fns": "^4.4.0",
     "lucide-react": "^1.89.0",
     "postgres": "3.4.8",

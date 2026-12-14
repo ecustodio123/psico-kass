@@ -1,4 +1,4 @@
-import type { CheckoutMethod, HostedDemoConfirmation } from '@kafka-pay/core'
+import type { CheckoutMethod, CulqiDevsConfirmation, HostedDemoConfirmation } from '@kafka-pay/core'
 import type { ParameterOrFragment, PendingQuery, Row, Sql } from 'postgres'
 
 // postgres omits the tagged call signature from its TransactionSql declaration.
@@ -76,6 +76,10 @@ export function verifyEvidence(row: Obligation, proof: HostedDemoConfirmation) {
 }
 
 export function financeStore(sql: Sql, scope: Scope) {
+  function checkScope(b: Obligation) {
+    if (b.checkout_started_at && (b.kafka_installation_id !== scope.installation
+      || b.kafka_merchant_id !== scope.merchant || b.kafka_group_id !== scope.group)) fail('payment_profile_mismatch')
+  }
   async function takeLimit(lane: Lane, fingerprint: string, tx: Transaction = sql) {
     const { seconds, maximum } = quotas[lane]
     const [window] = await tx<{ wait: number }[]>`
@@ -174,6 +178,7 @@ export function financeStore(sql: Sql, scope: Scope) {
     authorize(actor: Actor, id: string) {
       return withActor(actor, async tx => {
         const b = await rowForUpdate(tx, id)
+        checkScope(b)
         if (b.kafka_order_id || !b.version_live) return b
         if (b.amount_minor !== 6000 || b.currency !== 'PEN') fail('invalid_commercial_amount')
         await tx`update psico_kass.bookings set kafka_group_id=${scope.group}::uuid,
@@ -185,6 +190,7 @@ export function financeStore(sql: Sql, scope: Scope) {
     bind(actor: Actor, id: string, order: string) {
       return withActor(actor, async tx => {
         const b = await rowForUpdate(tx, id)
+        checkScope(b)
         if (!b.checkout_started_at || (b.kafka_order_id && b.kafka_order_id !== order)) fail('order_mismatch')
         if (!b.kafka_order_id) await tx`update psico_kass.bookings set kafka_order_id=${order}::uuid where id=${id}::uuid`
         return { ...b, kafka_order_id: order }
@@ -200,6 +206,7 @@ export function financeStore(sql: Sql, scope: Scope) {
     prepare(actor: Actor, id: string, key: string, method: CheckoutMethod) {
       return withActor(actor, async tx => {
         const b = await rowForUpdate(tx, id)
+        checkScope(b)
         const [same] = await tx<Intent[]>`select * from psico_kass.payment_intents where booking_id=${id}::uuid and request_key=${key}::uuid`
         if (same) {
           if (same.method !== method) fail('idempotency_conflict')
@@ -241,10 +248,18 @@ export function financeStore(sql: Sql, scope: Scope) {
           where id=${item.id}::uuid and (attempt_id is null or attempt_id=${attempt}::uuid)`
       })
     },
-    apply(actor: Actor, id: string, proof: HostedDemoConfirmation, declined: boolean, replacement?: { date: string; time: string }) {
+    apply(actor: Actor, id: string, proof: HostedDemoConfirmation | CulqiDevsConfirmation, declined: boolean, replacement?: { date: string; time: string }) {
       return withActor(actor, async tx => {
         const b = await rowForUpdate(tx, id)
-        verifyEvidence(b, proof)
+        checkScope(b)
+        const demo = proof.domain === 'hosted_demo'
+        if (demo) verifyEvidence(b, proof)
+        else if (proof.environment !== 'test' || !b.kafka_order_id || proof.orderId !== b.kafka_order_id
+          || proof.installationId !== b.kafka_installation_id || proof.merchantId !== b.kafka_merchant_id
+          || proof.groupId !== b.kafka_group_id || proof.reference !== b.reference
+          || proof.amountMinor !== b.amount_minor || proof.currency !== b.currency
+          || (b.verified_attempt_id && proof.attemptId !== b.verified_attempt_id)
+          || (b.capture_proof_id && proof.capture?.proofId !== b.capture_proof_id)) fail('incompatible_evidence')
         if (!b.kafka_order_id) await tx`update psico_kass.bookings set kafka_order_id=${proof.orderId}::uuid where id=${id}::uuid`
         const current = await intent(tx, id)
         if (!current || current.phase === 'preparing' || current.phase === 'closed') {
@@ -270,9 +285,10 @@ export function financeStore(sql: Sql, scope: Scope) {
           if (replacement) fail('booking_already_resolved')
           return
         }
-        const eligible = proof.eligible && proof.financialState === 'paid' && proof.refunds.status === 'none'
-          && proof.refunds.confirmedMinor === 0 && proof.refunds.pendingMinor === 0 && proof.refunds.uncertainMinor === 0
-          && !b.refund_key
+        const eligible = proof.eligible && proof.financialState === 'paid' && !b.refund_key && (demo
+          ? proof.refunds.status === 'none' && proof.refunds.confirmedMinor === 0
+            && proof.refunds.pendingMinor === 0 && proof.refunds.uncertainMinor === 0
+          : !proof.reviewRequired && proof.capture.settlement === 'capture')
         if (replacement && (!eligible || b.status !== 'paid_pending_resolution')) fail('ineligible_evidence')
         const observed = Date.parse(proof.observedAt)
         if (!Number.isFinite(observed) || Math.abs(Date.now() - observed) > 20_000) fail('stale_evidence')
@@ -304,7 +320,7 @@ export function financeStore(sql: Sql, scope: Scope) {
           await tx`update psico_kass.allocations set status='expired',updated_at=clock_timestamp()
             where booking_id=${id}::uuid and version=${version} and status='held' and expires_at <= clock_timestamp()`
         }
-        const refund = proof.refunds.status === 'none' ? b.refund_status : proof.refunds.status
+        const refund = demo && proof.refunds.status !== 'none' ? proof.refunds.status : b.refund_status
         const status = confirmed ? 'confirmed' : refund === 'total' ? 'refunded' : 'paid_pending_resolution'
         await tx`update psico_kass.bookings set status=${status},current_version=${version},
           verified_attempt_id=${proof.attemptId}::uuid,capture_proof_id=${proof.capture.proofId},refund_status=${refund},
