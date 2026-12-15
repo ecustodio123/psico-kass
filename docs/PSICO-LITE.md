@@ -116,3 +116,20 @@ copias privadas de los paquetes descifrados y se puede eliminar al terminar.
 Verificación: se descifró el respaldo, se cotejó el manifiesto y se ejecutaron
 `npm ci` y `npm run build` correctamente en una copia limpia con Node
 `22.23.3`.
+
+## Prueba del checkout unificado · 14 de diciembre de 2026
+
+Despliegue `1158121b-1ff9-4262-8a5d-b10211aaab64`, commit `d3fd60a`.
+Los dos GET autenticados de Culqi devolvieron HTTP 200, `AUT0000` y una
+captura íntegra de S/ 60.00 PEN, sin devoluciones ni disputas. Horas de Lima.
+
+| Prueba manual reportada | Cargo DEVS (sufijo) | Captura | Referencia de reserva e intento | Cita confirmada del 15 de diciembre |
+| --- | --- | --- | --- | --- |
+| Tarjeta convencional | `3u3ppC` | 23:46:01 | `060a0724-ecf8-4a17-a5c0-2da9aa72bddc` | 18:00 |
+| Tarjeta con 3DS | `OxuUum` | 23:46:40 | `8ea3003b-e138-41b1-aef8-9a1e368e9f5d` | 19:00 |
+
+Cada referencia coincidió con la correlación del cargo en Culqi, un pago
+`paid` en Lite y una cita `confirmed` en Supabase. Los conteos exactos dieron
+un pago por referencia y por cargo, y una cita por clave de idempotencia.
+Culqi devolvió `duplicated: false` en ambos cargos. El GET identifica ambos
+como tarjeta. La distinción 3DS proviene de la prueba manual.
