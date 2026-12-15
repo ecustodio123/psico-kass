@@ -48,3 +48,26 @@ Cloudflare Pages Production usa `CHECKOUT_ORIGIN=https://psico-kass.pages.dev`
 y la bandera de compatibilidad `fetch_redirect_error`. El checkout mantiene las
 llaves Culqi DEVS y valida el origen de cada solicitud. Para volver a la demo
 simulada, elegir el despliegue `bca9d008-1cd2-4725-8ca5-9bc0154c14fd` en Pages.
+
+## Pruebas manuales en el dominio principal · 14 de diciembre de 2026
+
+Despliegue `1a7c6ce5-68ff-4f6d-ab45-1d6ae29e48ac`. Los tres GET autenticados
+de Culqi devolvieron HTTP 200 y `AUT0000` por S/ 60.00 PEN cada uno. La
+correlación de cada cargo coincidió con la referencia de Lite y la cita.
+Horas de Lima.
+
+| Prueba | Cargo DEVS (sufijo) | Hora en Culqi | Referencia de reserva e intento | Cita del 15 de diciembre |
+| --- | --- | --- | --- | --- |
+| Tarjeta | `NDFU2v` | 23:33:42 | `14ced53c-3e27-45c5-bf04-6378e363e6ce` | 11:00 |
+| Yape | `BY6pDI` | 23:34:22 | `29aeb91b-0114-4d31-a466-53a995d247a5` | 12:00 |
+| Tarjeta con 3DS reportada en la prueba manual | `IHyWW2` | 23:35:25 | `2814e378-0175-4436-99a9-4d2dc4432e68` | 13:00 |
+
+Los cargos de tarjeta mostraron captura íntegra. Yape devolvió una venta
+autorizada e íntegra bajo el criterio provisional DEVS de Lite, con
+`capture: null`. El GET del último cargo y el registro Lite lo identifican
+como tarjeta. La identificación de 3DS proviene de la ejecución manual.
+
+Supabase devolvió un pago `paid` por referencia y por cargo, y una cita
+`confirmed` por clave de idempotencia. Los tres cargos eran distintos y
+Culqi marcó `duplicated: false` en cada uno. La verificación remota fue de
+solo lectura.
