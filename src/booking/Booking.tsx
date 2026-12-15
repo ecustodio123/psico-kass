@@ -123,7 +123,7 @@ function Checkout({ booking, remaining, recovered, onBack }: {
     <div className="booking-payment">
       <HoldStatus booking={booking} remaining={remaining} recovered={recovered} />
       {booking.status === 'held' && (remaining > 0 || booking.financialBlocked) &&
-        <DevsCheckout id={booking.id} key={booking.id} />}
+        <DevsCheckout id={booking.id} key={booking.id} locked={booking.financialBlocked} />}
       <div className="form-actions"><Button variant="quiet" onClick={onBack}><ArrowLeft size={16} aria-hidden="true" />Volver</Button></div>
     </div>
     <Summary booking={booking} />
@@ -269,7 +269,7 @@ export default function Booking() {
 
   return <main id="contenido" className="booking-page"><Container>
     <div className="booking-heading"><h1>{titles[step]}</h1>
-      <p className="booking-disclaimer"><Info size={16} aria-hidden="true" />Entorno de prueba. Usa datos ficticios y una tarjeta de prueba de Culqi.</p></div>
+      <p className="booking-disclaimer"><Info size={16} aria-hidden="true" />Entorno de prueba. Usa datos ficticios y medios de prueba de Culqi.</p></div>
     {catalog && <BookingStepper step={step} />}
     {agenda.error && <ErrorState>{agenda.error}</ErrorState>}
     {view}

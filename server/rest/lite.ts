@@ -15,7 +15,7 @@ function orderFor(row: OrderRow) {
   return { reference: row.id, description: row.service_name, amount: { currency: 'PEN' as const, minorUnits: row.amount_minor } }
 }
 
-function checkout(request: Request, env: RestEnv, load: () => Promise<LiteAuthorizedOrder | null>, buyer?: string) {
+function checkout(request: Request, env: RestEnv, load: () => Promise<LiteAuthorizedOrder | null>, buyer?: { id: string; pending: boolean }) {
   const key = env.PSICO_SUPABASE_SECRET_KEY
   const origin = new URL(request.url).origin
   if (!isLocal(request) || env.CHECKOUT_ORIGIN !== origin || !key || !env.CULQI_PUBLIC_KEY || !env.CULQI_SECRET_KEY) {
@@ -24,16 +24,21 @@ function checkout(request: Request, env: RestEnv, load: () => Promise<LiteAuthor
   const payments = createSupabasePayments({ url: project, secretKey: key })
   const handler = createLitePaymentHandler({
     origin, publicKey: env.CULQI_PUBLIC_KEY, secretKey: env.CULQI_SECRET_KEY, loadOrder: load,
-    payments: buyer ? { ...payments, async reserve(id, order, method) {
-      // Acquire the commercial allocation before Lite can dispatch a charge.
-      const changed = await rest<{ id: string }[]>(key, tables.bookings, {
-        method: 'PATCH', representation: true, body: { status: 'payment_pending' },
-        query: { select: 'id', id: 'eq.' + id, buyer_id: 'eq.' + buyer, status: 'eq.held',
-          expires_at: 'gt.' + new Date().toISOString() },
-      })
-      if (!changed.length) throw new Error('hold_unavailable')
-      return payments.reserve(id, order, method)
-    } } : payments,
+    payments: buyer ? {
+      ...payments,
+      claim3DS: (id, reviewedAt) => buyer.pending ? payments.claim3DS(id, reviewedAt) : Promise.resolve(null),
+      async reserve(id, order, method) {
+        if (buyer.pending) throw new Error('hold_unavailable')
+        // Acquire the commercial allocation before Lite can dispatch a charge.
+        const changed = await rest<{ id: string }[]>(key, tables.bookings, {
+          method: 'PATCH', representation: true, body: { status: 'payment_pending' },
+          query: { select: 'id', id: 'eq.' + id, buyer_id: 'eq.' + buyer.id, status: 'eq.held',
+            expires_at: 'gt.' + new Date().toISOString() },
+        })
+        if (!changed.length) throw new Error('hold_unavailable')
+        return payments.reserve(id, order, method)
+      },
+    } : payments,
   })
   return { ...handler, payments, key }
 }
@@ -42,7 +47,7 @@ export async function syncLitePayment(request: Request, env: RestEnv, row: Order
   if (row.status !== 'payment_pending' || env.CHECKOUT_ORIGIN !== new URL(request.url).origin) return row.status
   const lite = checkout(request, env, async () => null)
   const evidence = await lite.getConfirmedPayment(orderFor(row))
-  if (evidence?.attemptId === row.id && evidence.method === 'card') {
+  if (evidence?.attemptId === row.id && (evidence.method === 'card' || evidence.method === 'yape')) {
     const confirmed = await rest<boolean>(lite.key, 'rpc/psico_rest_confirm_lite', {
       method: 'POST', body: { p_booking: row.id, p_charge: evidence.chargeId },
     })
@@ -51,7 +56,7 @@ export async function syncLitePayment(request: Request, env: RestEnv, row: Order
 
   // A definitive decline can release the hold. A missing or uncertain result cannot.
   const attempt = await lite.payments.read(row.id, row.id)
-  if (attempt?.status !== 'declined' || attempt.method !== 'card' ||
+  if (attempt?.status !== 'declined' ||
     attempt.amount_minor !== row.amount_minor || attempt.currency !== 'PEN') return row.status
   const released = await rest<{ id: string }[]>(lite.key, tables.bookings, {
     method: 'PATCH', representation: true, body: { status: 'cancelled' },
@@ -67,17 +72,29 @@ export async function liteCheckout(request: Request, env: RestEnv, buyer: string
     query: { select: 'id,service_name,amount_minor,expires_at,status,contact_email', id: 'eq.' + id, buyer_id: 'eq.' + buyer },
   })
   if (!row) throw new HttpError('booking_not_found', 404)
-  // This block authorizes the local S/60 DEVS card test only.
+  // All methods share the original local S/60 authorization.
   if (row.amount_minor !== 6000) throw new HttpError('checkout_unavailable', 409)
-  const order = { ...orderFor(row), attemptId: row.id, expiresAt: Date.parse(row.expires_at),
-    email: row.contact_email, mode: 'card' as const }
-  if (request.method === 'POST' && row.status !== 'held') {
+  const modes = new URL(request.url).searchParams.getAll('mode')
+  const mode = modes[0] ?? 'card'
+  if (modes.length > 1 || (mode !== 'card' && mode !== 'yape' && mode !== '3ds')) {
+    throw new HttpError('invalid_payment_mode')
+  }
+  const order: LiteAuthorizedOrder = { ...orderFor(row), attemptId: row.id, expiresAt: Date.parse(row.expires_at),
+    email: row.contact_email, mode }
+  const pending = row.status === 'payment_pending'
+  // Lite validates the signed 3DS ticket and consumes its REVIEW version once.
+  // A fresh attempt in the pending state cannot call reserve, even in 3DS mode.
+  if (request.method === 'POST' && row.status !== 'held' && !(pending && mode === '3ds')) {
     if (row.status === 'payment_pending') await syncLitePayment(request, env, row)
     return json({ error: 'payment_not_dispatchable' }, 409)
   }
   const lite = checkout(request, env, async () =>
-    ['held','payment_pending','confirmed'].includes(row.status) ? order : null, buyer)
+    ['held','payment_pending','confirmed'].includes(row.status) ? order : null, { id: buyer, pending })
   const response = await lite.handle(request)
+  if (request.method === 'GET' && pending && response.ok) {
+    const state = await response.clone().json()
+    if (state.state === 'ready') return json({ domain: state.domain, order: state.order, state: 'unknown' })
+  }
   if (request.method === 'POST' && response.ok) {
     await syncLitePayment(request, env, { ...row, status: 'payment_pending' })
   }

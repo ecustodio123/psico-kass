@@ -18,7 +18,11 @@ wrangler pages dev dist --ip 127.0.0.1 --port 43872 --compatibility-date 2026-12
 ```
 
 Abrir `http://127.0.0.1:43872/reservar` y usar datos ficticios y una tarjeta de
-prueba de Culqi. El origen y el importe están limitados a esta prueba de S/ 60.
+prueba de Culqi o los datos Yape DEVS. El origen y el importe están limitados a
+esta prueba de S/ 60. El checkout ofrece tarjeta directa, Yape y tarjeta con 3DS.
+Yape confirma bajo el criterio provisional de Lite en DEVS, habilitado en la
+función comercial por la migración `20261215032613`. El administrador obtiene
+el método del registro verificado de Lite.
 La cita aparece en Citas y Pagos después de verificar el pago. Si el resultado
 es incierto, el horario sigue bloqueado y la misma reserva no permite otro cargo.
 

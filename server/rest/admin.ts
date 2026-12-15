@@ -24,9 +24,9 @@ function interval(value: { opens?: unknown; closes?: unknown }) {
   return { opens, closes }
 }
 type ConfirmedRow = Omit<AdminBooking, 'reference' | 'code' | 'method' | 'environment' | 'payment_at'> & { payment_verified_at: string }
-function booking({ payment_verified_at, ...row }: ConfirmedRow): AdminBooking {
+function booking({ payment_verified_at, ...row }: ConfirmedRow, method: AdminBooking['method'] = null): AdminBooking {
   return { ...row, reference: row.id, code: row.id.slice(0, 8).toUpperCase(),
-    method: 'card', environment: 'DEVS', payment_at: payment_verified_at }
+    method, environment: 'DEVS', payment_at: payment_verified_at }
 }
 
 export function adminRest(request: Request, env: RestEnv) {
@@ -60,7 +60,26 @@ export function adminRest(request: Request, env: RestEnv) {
         const rows = await rest<ConfirmedRow[]>(key, tables.bookings, { token, query: {
           select: confirmedSelect, status: 'eq.confirmed', order: 'payment_verified_at.desc,id',
         } })
-        return json(rows.map(booking))
+        const serviceKey = env.PSICO_SUPABASE_SECRET_KEY
+        if (!serviceKey) throw new HttpError('unavailable', 503)
+        const payments: AdminBooking[] = []
+        for (let offset = 0; offset < rows.length; offset += 100) {
+          const batch = rows.slice(offset, offset + 100)
+          const evidence = await rest<{ id: string; reference: string; amount_minor: number; method: 'card' | 'yape' }[]>(
+            serviceKey, 'kafka_pay_lite_payments', { query: {
+              select: 'id,reference,amount_minor,method', id: `in.(${batch.map(row => row.id).join(',')})`,
+              status: 'eq.paid', currency: 'eq.PEN',
+            } },
+          )
+          const byId = new Map(evidence.map(payment => [payment.id, payment]))
+          for (const row of batch) {
+            const payment = byId.get(row.id)
+            if (payment?.reference === row.id && payment.amount_minor === row.amount_minor) {
+              payments.push(booking(row, payment.method))
+            }
+          }
+        }
+        return json(payments)
       }
       if (resource === 'services') return json(await rest(key, tables.services, { token, query: { order: 'name,id' } }))
       if (resource === 'home' || resource === 'bookings') {
@@ -74,10 +93,10 @@ export function adminRest(request: Request, env: RestEnv) {
           ...(day ? { starts_at: 'gte.' + day + 'T00:00:00-05:00' } : {}),
         } })
         if (resource === 'bookings') return json(rows.filter(row =>
-          (!day || todayInZone(new Date(row.starts_at)) === day) && (!search || row.id.startsWith(search))).map(booking))
+          (!day || todayInZone(new Date(row.starts_at)) === day) && (!search || row.id.startsWith(search))).map(row => booking(row)))
         const upcoming = rows.filter(row => Date.parse(row.starts_at) >= Date.now())
         return json({ counts: { today: rows.filter(row => todayInZone(new Date(row.starts_at)) === today).length, upcoming: upcoming.length },
-          upcoming: upcoming.slice(0, 8).map(booking) })
+          upcoming: upcoming.slice(0, 8).map(row => booking(row)) })
       }
       if (resource === 'availability') {
         const [weekly, exceptions, bookings] = await Promise.all([
