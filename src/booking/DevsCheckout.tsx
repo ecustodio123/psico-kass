@@ -3,13 +3,12 @@ import { KafkaPayLiteCheckout } from '../../vendor/kafka-pay-lite/lite/react'
 import '../../vendor/kafka-pay-lite/packages/react/src/checkout.css'
 
 const methods = [
-  { mode: 'card', label: 'Tarjeta' },
+  { mode: '3ds', label: 'Tarjeta' },
   { mode: 'yape', label: 'Yape' },
-  { mode: '3ds', label: 'Tarjeta con 3DS' },
 ] as const
 
 export default function DevsCheckout({ id, locked }: { id: string; locked: boolean }) {
-  const [mode, setMode] = useState<typeof methods[number]['mode']>('card')
+  const [mode, setMode] = useState<typeof methods[number]['mode']>('3ds')
 
   return <div className="psico-checkout">
     <fieldset className="choice-group" disabled={locked}>

@@ -81,8 +81,9 @@ export async function liteCheckout(request: Request, env: RestEnv, buyer: string
   // All methods share the original S/60 DEVS authorization.
   if (row.amount_minor !== 6000) throw new HttpError('checkout_unavailable', 409)
   const modes = new URL(request.url).searchParams.getAll('mode')
-  const mode = modes[0] ?? 'card'
-  if (modes.length > 1 || (mode !== 'card' && mode !== 'yape' && mode !== '3ds')) {
+  const requestedMode = modes[0] ?? 'card'
+  const mode = requestedMode === 'card' ? '3ds' : requestedMode
+  if (modes.length > 1 || (mode !== 'yape' && mode !== '3ds')) {
     throw new HttpError('invalid_payment_mode')
   }
   const order: LiteAuthorizedOrder = { ...orderFor(row), attemptId: row.id, expiresAt: Date.parse(row.expires_at),

@@ -19,7 +19,8 @@ wrangler pages dev dist --ip 127.0.0.1 --port 43872 --compatibility-date 2026-12
 
 Abrir `http://127.0.0.1:43872/reservar` y usar datos ficticios y una tarjeta de
 prueba de Culqi o los datos Yape DEVS. El origen y el importe están limitados a
-esta prueba de S/ 60. El checkout ofrece tarjeta directa, Yape y tarjeta con 3DS.
+esta prueba de S/ 60. El checkout ofrece Tarjeta y Yape. Tarjeta usa 3DS
+automáticamente si Culqi devuelve `REVIEW`.
 Yape confirma bajo el criterio provisional de Lite en DEVS, habilitado en la
 función comercial por la migración `20261215032613`. El administrador obtiene
 el método del registro verificado de Lite.
