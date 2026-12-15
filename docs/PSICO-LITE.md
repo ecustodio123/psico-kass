@@ -71,3 +71,47 @@ Supabase devolvió un pago `paid` por referencia y por cargo, y una cita
 `confirmed` por clave de idempotencia. Los tres cargos eran distintos y
 Culqi marcó `duplicated: false` en cada uno. La verificación remota fue de
 solo lectura.
+
+## Restaurar desde el respaldo privado
+
+El respaldo `kafka-lite-34a1ebccff54-psico-b40a518` contiene los cuatro
+paquetes, su manifiesto SHA-256 y el commit compilable
+`b40a5182a4a3103c8ceacd1de5f8713c93ace82d`. Está fuera de Git en
+`~/.config/psico-kass/backups/`. La clave se guarda por separado en el Llavero
+de macOS, con el nombre **Psico Kass Kafka Pay Lite 34a1ebccff54 b40a518** y la
+cuenta `psico-kass-backup`. Si macOS solicita permiso para leerla, autoriza
+solo ese acceso. Conserva una copia de recuperación de la clave en un gestor
+privado separado del archivo cifrado para poder restaurar en otro equipo.
+
+Desde una copia limpia de Psico Kass, con Node 22 y OpenSSL disponibles:
+
+```sh
+git checkout --detach b40a5182a4a3103c8ceacd1de5f8713c93ace82d
+umask 077
+backup="$HOME/.config/psico-kass/backups/kafka-lite-34a1ebccff54-psico-b40a518"
+restauracion="$(mktemp -d)"
+(
+  set -e
+  set -o pipefail
+  (cd "$backup" && shasum -a 256 -c SHA256SUMS)
+  security find-generic-password -a psico-kass-backup \
+    -s 'Psico Kass Kafka Pay Lite 34a1ebccff54 b40a518' -w |
+    openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 \
+      -pass stdin -in "$backup/packages.tar.gz.enc" |
+    tar -xzf - -C "$restauracion"
+  (cd "$restauracion" && shasum -a 256 -c SHA256SUMS)
+  test "$(git rev-parse HEAD)" = "$(cat "$restauracion/PSICO-KASS-COMMIT")"
+  mkdir -p vendor/kafka-pay/0.5.1
+  tar -xzf "$restauracion/kafka-pay-lite-34a1ebccff54.tgz" -C vendor
+  cp "$restauracion/"kafka-pay-*-0.5.1.tgz vendor/kafka-pay/0.5.1/
+  npm ci
+  npm run build
+)
+```
+
+La clave pasa directamente del Llavero a OpenSSL. La carpeta temporal contiene
+copias privadas de los paquetes descifrados y se puede eliminar al terminar.
+
+Verificación: se descifró el respaldo, se cotejó el manifiesto y se ejecutaron
+`npm ci` y `npm run build` correctamente en una copia limpia con Node
+`22.23.3`.
