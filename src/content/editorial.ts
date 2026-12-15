@@ -24,7 +24,7 @@ export const home = {
   steps: [
     ['Elige tu horario', 'Consulta la disponibilidad.'],
     ['Reserva tu sesión', 'Completa los datos de contacto de prueba.'],
-    ['Confirma tu reserva', 'Revisa tu selección y simula el pago.'],
+    ['Revisa tu reserva', 'Consulta el resumen de tu reserva temporal.'],
     ['Conéctate a tu sesión', 'La versión comercial incluiría instrucciones para conectarte.'],
   ],
 }
@@ -55,7 +55,7 @@ export function getFaq(duration?: number) {
     ['¿Cómo funcionan las sesiones online?', 'Las sesiones se realizan de forma virtual. Necesitas conexión a Internet y un espacio privado donde puedas conversar con tranquilidad.'],
     ...(duration ? [['¿Cuánto dura una sesión?', `La duración referencial de la sesión en esta demostración es de ${duration} minutos.`]] : []),
     ['¿La terapia es confidencial?', 'La atención psicológica se rige por principios de confidencialidad y por los límites éticos y legales aplicables.'],
-    ['¿Cómo puedo reservar?', 'Elige una fecha y un horario, completa los datos de prueba y confirma la simulación de pago.'],
+    ['¿Cómo puedo reservar?', 'Elige una fecha y un horario, completa los datos de prueba y revisa tu reserva temporal.'],
     ['¿Puedo cambiar o cancelar una cita?', 'Puedes salir del flujo de demostración en cualquier momento. Las políticas comerciales de cambio y cancelación están pendientes de definición por la profesional.'],
     ['¿Atiendes emergencias psicológicas?', 'El servicio está pensado para sesiones programadas. Ante un peligro inmediato, contacta con los servicios de emergencia de tu localidad.'],
   ]

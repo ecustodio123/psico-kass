@@ -1,4 +1,5 @@
 import type { CheckoutMethod, MerchantCheckout } from '@kafka-pay/core'
+import type { Contact } from './types'
 import type { Availability, CommercialBooking, CommercialService, HoldRequest, Professional } from '../../shared/commercial'
 
 export class CommercialError extends Error {
@@ -51,7 +52,7 @@ export const commercial = {
   ),
   latest: () => request<CommercialBooking | null>('/bookings'),
   booking: (id: string) => request<CommercialBooking>(`/bookings/${id}`),
-  hold: (input: HoldRequest, key: string) => request<CommercialBooking>('/bookings', {
+  hold: (input: HoldRequest & { contact: Contact }, key: string) => request<CommercialBooking>('/bookings', {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
     body: JSON.stringify(input),
   }),

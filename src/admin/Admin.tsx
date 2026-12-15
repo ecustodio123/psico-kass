@@ -157,8 +157,7 @@ function Home({ name }: Account) {
   </>
 }
 
-function BookingDetail({ item, close, refresh }: { item: AdminBooking; close: () => void; refresh: () => void }) {
-  const { save, busy, message } = useSave(() => { close(); refresh() })
+function BookingDetail({ item, close }: { item: AdminBooking; close: () => void }) {
   return <section className="adm-card adm-section" aria-label="Detalle de la cita">
     <div className="adm-row"><h2>Detalle de la cita</h2><button type="button" onClick={close} aria-label="Cerrar detalle"><X size={18} /></button></div>
     <dl className="adm-detail">
@@ -168,18 +167,13 @@ function BookingDetail({ item, close, refresh }: { item: AdminBooking; close: ()
       <div><dt>Duración y pausa</dt><dd>{item.duration_minutes} min + {item.buffer_minutes} min</dd></div>
       <div><dt>Importe</dt><dd>{money.format(item.amount_minor / 100)}</dd></div>
     </dl>
-    {new Date(item.ends_at).getTime() <= Date.now() && <div className="adm-actions">
-      <button type="button" disabled={busy} onClick={() => save('bookings/' + item.id, 'PATCH', { action: 'completed' })}>Marcar completada</button>
-      <button type="button" disabled={busy} onClick={() => save('bookings/' + item.id, 'PATCH', { action: 'no_show' })}>Marcar inasistencia</button>
-    </div>}
-    <Notice>{message}</Notice>
   </section>
 }
 
 function Bookings({ payments = false }: { payments?: boolean }) {
   const [query, setQuery] = useState('')
   const [selected, select] = useState<string>()
-  const { value, error, refresh } = useData<AdminBooking[]>(payments ? 'payments' : 'bookings?' + query)
+  const { value, error } = useData<AdminBooking[]>(payments ? 'payments' : 'bookings?' + query)
   const item = value?.find(item => item.id === selected)
   return <>
     <h1>{payments ? 'Pagos' : 'Citas'}</h1>
@@ -194,7 +188,7 @@ function Bookings({ payments = false }: { payments?: boolean }) {
       <label>Fecha<input name="day" type="date" /></label>
       <button className="adm-primary"><Search size={16} /> Filtrar</button><button type="reset">Limpiar</button>
     </form>}
-    {item && !payments && <BookingDetail key={item.id} item={item} close={() => select(undefined)} refresh={refresh} />}
+    {item && !payments && <BookingDetail key={item.id} item={item} close={() => select(undefined)} />}
     {value ? <div className="adm-card adm-table">
       {value.length ? <table className={payments ? undefined : 'adm-appointments-table'}><thead><tr>
         <th>Reserva</th><th>{payments ? 'Fecha del registro' : 'Fecha de cita'}</th>
@@ -236,7 +230,7 @@ function ServiceForm({ service, close, refresh }: { service?: AdminService; clos
       <label>Pausa entre sesiones (min)<input name="buffer" type="number" min="0" max="180" step="1" defaultValue={service?.buffer_minutes} required /></label>
       <label className="adm-check"><input name="active" type="checkbox" defaultChecked={service?.active ?? false} /> Activar en el calendario público</label>
     </div>
-    <p className="adm-caption">Los servicios activos usan el precio vigente del checkout.</p>
+    <p className="adm-caption">El importe se fija al crear la reserva temporal.</p>
     <Notice>{message}</Notice>
     <button className="adm-primary" disabled={busy}>Guardar servicio</button>
   </form>

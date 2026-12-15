@@ -1,5 +1,5 @@
 {
   "version": 1,
-  "include": ["/api/commercial/*", "/api/admin/*", "/api/kafka-pay/*"],
+  "include": ["/api/commercial/*", "/api/admin/*"],
   "exclude": []
 }

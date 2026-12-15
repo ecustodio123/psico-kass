@@ -39,9 +39,10 @@ export interface SlotQuery {
   now: Date
   sessionStart: string
   occupied: AppointmentSlot[]
+  schedule?: { windows: TimeRange[]; blocked: TimeRange[] }
 }
 
-export function generateSlots({ day, service, now, sessionStart, occupied }: SlotQuery): AppointmentSlot[] {
+export function generateSlots({ day, service, now, sessionStart, occupied, schedule }: SlotQuery): AppointmentSlot[] {
   const today = todayInZone(now)
   if (day < today || day > horizonEnd(today) || !service.active || service.duration <= 0 || service.buffer < 0) return []
 
@@ -49,12 +50,12 @@ export function generateSlots({ day, service, now, sessionStart, occupied }: Slo
   const demo = weekday === 0 ? undefined : availability.demoExceptions.find(exception => offsetDay(sessionStart, exception.offset) === day)
   const explicit = availability.exceptions.find(exception => exception.date === day)
   const exception: Partial<AvailabilityException> = { ...demo, ...explicit }
-  if (exception.closed) return []
+  if (!schedule && exception.closed) return []
 
-  const windows = exception.hours ?? availability.weekly[weekday] ?? []
-  const blocked = exception.blocked ?? []
-  const reservations = [...(weekday >= 1 && weekday <= 5 ? availability.demoOccupied : []), ...(exception.occupied ?? []),
-    ...occupied.filter(slot => slot.date === day).map(slot => ({ start: slot.time, end: slot.end }))]
+  const windows = schedule?.windows ?? exception.hours ?? availability.weekly[weekday] ?? []
+  const blocked = schedule?.blocked ?? exception.blocked ?? []
+  const reservations = occupied.filter(slot => slot.date === day).map(slot => ({ start: slot.time, end: slot.end }))
+  if (!schedule) reservations.push(...(weekday >= 1 && weekday <= 5 ? availability.demoOccupied : []), ...(exception.occupied ?? []))
   const earliest = now.getTime() + availability.minimumNoticeMinutes * 60_000
   const slots = new Map<string, AppointmentSlot>()
 

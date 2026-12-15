@@ -1,4 +1,4 @@
-node_modules/
+node_modules
 dist/
 playwright-report/
 test-results/
@@ -13,3 +13,8 @@ test-results/
 /.psico-local/
 
 /.hallmark/shots/
+
+# Local Cloudflare bindings
+.dev.vars
+.dev.vars.*
+.wrangler/

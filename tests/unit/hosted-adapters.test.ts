@@ -49,52 +49,36 @@ describe('entrada Edge de Psico Kass', () => {
   })
 })
 
-describe('fachada Pages de Psico Kass', () => {
-  const env = { PSICO_COMMERCIAL_URL: upstream, PSICO_FACADE_KEY: facade }
+describe('fachada Pages REST de Psico Kass', () => {
+  const env = { PSICO_SUPABASE_SECRET_KEY: 'sb_secret_fixture' }
 
-  test('solo reenvía al proyecto fijo y conserva idempotencia y control de caché', async () => {
-    const session = 'd'.repeat(64)
-    const upstreamHeaders = new Headers({ 'retry-after': '5', 'x-private-test': 'fixture' })
-    upstreamHeaders.append('set-cookie', '__cf_bm=fixture; Domain=.supabase.co; Expires=Fri, 11 Dec 2026 00:00:00 GMT')
-    upstreamHeaders.append('set-cookie', `__Host-kp-demo=${session}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=3600`)
-    const proxy = vi.fn(async (_url: string, _init: RequestInit) => Response.json({ ok: true }, { headers: upstreamHeaders }))
-    vi.stubGlobal('fetch', proxy)
-    const path = '/api/commercial/bookings?view=psico'
-    const response = await onRequest({ env, request: new Request(origin + path, {
-      method: 'POST', headers: { origin, 'idempotency-key': sampleId, authorization: 'Bearer attacker', cookie: `__cf_bm=fixture; __Host-kp-demo=${session}` },
-    }) })
-    expect(proxy).toHaveBeenCalledWith(upstream + path, expect.objectContaining({ method: 'POST', redirect: 'manual' }))
-    const forwarded = proxy.mock.calls[0][1].headers as Headers
-    expect(forwarded.get('authorization')).toBe('Bearer ' + facade)
-    expect(forwarded.get('idempotency-key')).toBe(sampleId)
-    expect(forwarded.get('cookie')).toBe(`__Host-kp-demo=${session}`)
-    expect(response.headers.get('cache-control')).toBe('no-store')
-    expect(response.headers.get('retry-after')).toBe('5')
-    expect(response.headers.getSetCookie()).toEqual([
-      `__Host-kp-demo=${session}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=3600`,
-    ])
-    expect(response.headers.has('x-private-test')).toBe(false)
+  test('no acepta otro origen, ni un pago o una confirmación mediante la API pública', async () => {
+    const fetcher = vi.fn()
+    vi.stubGlobal('fetch', fetcher)
+    expect((await onRequest({ env, request: new Request(origin + '/api/commercial/guest', {
+      method: 'POST', headers: { origin: 'https://other.example' },
+    }) })).status).toBe(403)
+    for (const action of ['pay', 'confirm']) {
+      const path = '/api/commercial/bookings/' + sampleId + '/' + action
+      expect((await onRequest({ env, request: new Request(origin + path, {
+        method: 'POST', headers: { origin, cookie: '__Host-psico-rest-buyer=' + sampleId },
+      }) })).status).toBe(404)
+    }
+    expect(fetcher).not.toHaveBeenCalled()
   })
 
-  test('rechaza redirecciones sin reenviar el puente ni la sesión', async () => {
-    const proxy = vi.fn(async () => Response.json({ error: 'moved' }, {
-      status: 307, headers: { location: 'https://other.example/' },
-    }))
-    vi.stubGlobal('fetch', proxy)
-    const response = await onRequest({ env, request: new Request(origin + '/api/commercial/session') })
-    expect(response.status).toBe(503)
-    expect(response.headers.has('location')).toBe(false)
-    expect(proxy).toHaveBeenCalledTimes(1)
-  })
-
-  test('rechaza otro origen y endpoints de configuración alternativos', async () => {
-    const proxy = vi.fn()
-    vi.stubGlobal('fetch', proxy)
-    expect((await onRequest({ env, request: new Request(origin + '/api/commercial/redeem', { method: 'POST' }) })).status).toBe(403)
-    expect((await onRequest({
-      env: { ...env, PSICO_COMMERCIAL_URL: 'https://other.example' },
-      request: new Request(origin + '/api/commercial/session'),
-    })).status).toBe(503)
-    expect(proxy).not.toHaveBeenCalled()
+  test('limita la lectura de cada reserva al comprador de la cookie y excluye datos de contacto', async () => {
+    const upstream = vi.fn(async (_url: URL, _options: RequestInit) => Response.json([]))
+    vi.stubGlobal('fetch', upstream)
+    const path = '/api/commercial/bookings/' + sampleId
+    expect((await onRequest({ env, request: new Request(origin + path) })).status).toBe(401)
+    expect((await onRequest({ env, request: new Request(origin + path, {
+      headers: { cookie: '__Host-psico-rest-buyer=' + sampleId, authorization: 'Bearer attacker' },
+    }) })).status).toBe(404)
+    const [url, options] = upstream.mock.calls[0]
+    expect(url.origin).toBe(project)
+    expect(url.searchParams.get('buyer_id')).toBe('eq.' + sampleId)
+    expect(url.searchParams.get('select')).not.toMatch(/contact|audience/)
+    expect(new Headers(options.headers).has('authorization')).toBe(false)
   })
 })

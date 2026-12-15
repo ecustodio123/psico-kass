@@ -68,7 +68,7 @@ export const site = {
   currency: 'PEN',
   timeZone: 'America/Lima',
   timeZoneLabel: 'Hora de Lima (Perú)',
-  demoNotice: `Sitio web de demostración desarrollado por ${brand.studio}. Las reservas y los pagos son simulados.`,
+  demoNotice: `Entorno de prueba de ${brand.name}. Las reservas son temporales y los pagos están deshabilitados.`,
 }
 
 export const navigation = [

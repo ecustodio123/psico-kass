@@ -7,7 +7,7 @@ const jwt = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/
 export function adminAuth(base: string, key: string, local: boolean) {
   const upstream = new URL(base)
   if (upstream.username || upstream.password || upstream.search || upstream.hash ||
-    (local ? upstream.protocol !== 'http:' || upstream.hostname !== '127.0.0.1' : upstream.protocol !== 'https:')) {
+    (upstream.protocol !== 'https:' && !(local && upstream.protocol === 'http:' && upstream.hostname === '127.0.0.1'))) {
     throw new Error('URL administrativa inválida')
   }
   const name = local ? developmentCookie : productionCookie
@@ -19,7 +19,7 @@ export function adminAuth(base: string, key: string, local: boolean) {
 
   async function auth(path: string, method: string, token?: string, body?: object) {
     return fetch(base.replace(/\/$/, '') + '/' + path, {
-      method, redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(5000),
+      method, redirect: 'manual', cache: 'no-store', signal: AbortSignal.timeout(5000),
       headers: { ...(key ? { apikey: key } : {}), ...(token ? { authorization: 'Bearer ' + token } : {}),
         ...(body ? { 'content-type': 'application/json' } : {}) },
       ...(body ? { body: JSON.stringify(body) } : {}),
@@ -42,6 +42,7 @@ export function adminAuth(base: string, key: string, local: boolean) {
 
   return {
     cookie,
+    tokenFrom,
     revoke,
     subject: (request: Request) => subject(tokenFrom(request)),
     async login(email: string, password: string) {
