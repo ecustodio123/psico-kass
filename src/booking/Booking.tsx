@@ -5,6 +5,7 @@ import { Button, Card, Container, Dialog, EmptyState, ErrorState, LoadingState, 
 import type { CommercialBooking, CommercialService, Professional } from '../../shared/commercial'
 import { site } from '../config/site'
 import { Calendar } from './Calendar'
+import DevsCheckout from './DevsCheckout'
 import { dateLabel, priceLabel } from './format'
 import { emptyContact, validateContact } from './state'
 import { useCommercialAvailability, useCommercialBooking } from './useCommercialBooking'
@@ -121,11 +122,9 @@ function Checkout({ booking, remaining, recovered, onBack }: {
   return <div className="booking-grid checkout-grid">
     <div className="booking-payment">
       <HoldStatus booking={booking} remaining={remaining} recovered={recovered} />
-      <Card>
-        <h2>Pago aún no disponible</h2>
-        <p>Tu horario se conserva temporalmente. La cita se confirmará cuando haya un pago verificado.</p>
-        <div className="form-actions"><Button variant="quiet" onClick={onBack}><ArrowLeft size={16} aria-hidden="true" />Volver</Button></div>
-      </Card>
+      {booking.status === 'held' && (remaining > 0 || booking.financialBlocked) &&
+        <DevsCheckout id={booking.id} key={booking.id} />}
+      <div className="form-actions"><Button variant="quiet" onClick={onBack}><ArrowLeft size={16} aria-hidden="true" />Volver</Button></div>
     </div>
     <Summary booking={booking} />
   </div>
@@ -203,7 +202,7 @@ export default function Booking() {
   }
 
   const step = confirmation ? 3 : payment ? 2 : contact ? 1 : 0
-  const titles = ['Agenda tu sesión', 'Completa tus datos', 'Revisa tu reserva temporal', 'Tu cita está confirmada']
+  const titles = ['Agenda tu sesión', 'Completa tus datos', 'Revisa y paga tu cita', 'Tu cita está confirmada']
   let view: ReactNode
 
   if (loading) {
@@ -270,7 +269,7 @@ export default function Booking() {
 
   return <main id="contenido" className="booking-page"><Container>
     <div className="booking-heading"><h1>{titles[step]}</h1>
-      <p className="booking-disclaimer"><Info size={16} aria-hidden="true" />Entorno de prueba. Usa datos ficticios. Los pagos están deshabilitados.</p></div>
+      <p className="booking-disclaimer"><Info size={16} aria-hidden="true" />Entorno de prueba. Usa datos ficticios y una tarjeta de prueba de Culqi.</p></div>
     {catalog && <BookingStepper step={step} />}
     {agenda.error && <ErrorState>{agenda.error}</ErrorState>}
     {view}

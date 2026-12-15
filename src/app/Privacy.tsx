@@ -11,7 +11,7 @@ export default function Privacy() {
     <h2>Uso y conservación</h2>
     <p>Al solicitar un horario se guardan el contacto y la reserva temporal en la base de datos privada. Una cookie permite recuperar esa reserva desde el mismo navegador. Usa únicamente datos ficticios en este entorno de prueba.</p>
     <h2>Pagos y comunicaciones</h2>
-    <p>El pago está deshabilitado en este entorno. El formulario no solicita datos bancarios ni envía mensajes o correos.</p>
+    <p>Culqi procesa el pago de prueba en su propio formulario. Usa exclusivamente una tarjeta de prueba. Psico Kass guarda la confirmación del pago y la referencia de la reserva.</p>
     <Link className="text-link" to="/">Volver al inicio</Link>
   </Container></main>
 }

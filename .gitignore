@@ -18,3 +18,5 @@ test-results/
 .dev.vars
 .dev.vars.*
 .wrangler/
+
+/vendor/kafka-pay-lite/

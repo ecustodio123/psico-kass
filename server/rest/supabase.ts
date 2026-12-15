@@ -4,6 +4,9 @@ export const project = 'https://gazyuzfdmzckxpatuxcq.supabase.co'
 export type RestEnv = {
   PSICO_SUPABASE_PUBLISHABLE_KEY?: string
   PSICO_SUPABASE_SECRET_KEY?: string
+  CHECKOUT_ORIGIN?: string
+  CULQI_PUBLIC_KEY?: string
+  CULQI_SECRET_KEY?: string
 }
 export const tables = {
   admins: 'psico_rest_admins', services: 'psico_rest_services', weekly: 'psico_rest_weekly',

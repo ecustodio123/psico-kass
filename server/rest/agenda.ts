@@ -7,6 +7,8 @@ import type { Contact } from '../../src/booking/types.ts'
 import { json, uuid } from '../commercial.ts'
 import { body, HttpError, isLocal, respond, rest, tables, type RestEnv } from './supabase.ts'
 
+import { liteCheckout, syncLitePayment } from './lite.ts'
+
 export const professional = { id: 'aaff4c17-7aa1-455e-81e5-cd4df1b016ac', name: 'Kassandra Carrera', timezone: 'America/Lima' }
 const datePattern = /^\d{4}-\d{2}-\d{2}$/
 const timePattern = /^(?:[01]\d|2[0-3]):[0-5]\d$/
@@ -135,6 +137,11 @@ export function commercialRest(request: Request, env: RestEnv) {
       const [row] = await rest<AdminService[]>(key, tables.services, { query: { active: 'eq.true', id: 'eq.' + id } })
       return row ? json(await availability(key, serviceView(row))) : json({ error: 'catalog_not_found' }, 404)
     }
+    const payment = path.match(/^\/bookings\/([^/]+)\/checkout$/)
+    if (payment && uuid.test(payment[1])) {
+      if (!buyer.id) throw new HttpError('authentication_required', 401)
+      return liteCheckout(request, env, buyer.id, payment[1])
+    }
     const route = path.match(/^\/bookings\/([^/]+)(\/cancel)?$/)
     if (path !== '/bookings' && !route) throw new HttpError('not_found', 404)
     if (!buyer.id) throw new HttpError('authentication_required', 401)
@@ -153,7 +160,7 @@ export function commercialRest(request: Request, env: RestEnv) {
       const [row] = await rest<BookingRow[]>(key, tables.bookings, {
         query: { ...query, order: 'created_at.desc', limit: '1' },
       })
-      return json(row ? bookingView(row) : null)
+      return json(row ? bookingView({ ...row, status: await syncLitePayment(request, env, row) }) : null)
     }
     if (!route || !uuid.test(route[1])) throw new HttpError('not_found', 404)
     const [, id, cancel] = route
@@ -168,7 +175,7 @@ export function commercialRest(request: Request, env: RestEnv) {
     }
     if (method === 'GET' && !cancel) {
       const [row] = await rest<BookingRow[]>(key, tables.bookings, { query: byId })
-      if (row) return json(bookingView(row))
+      if (row) return json(bookingView({ ...row, status: await syncLitePayment(request, env, row) }))
     }
     throw new HttpError('booking_not_found', 404)
   })

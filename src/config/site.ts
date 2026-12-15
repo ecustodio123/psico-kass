@@ -68,7 +68,7 @@ export const site = {
   currency: 'PEN',
   timeZone: 'America/Lima',
   timeZoneLabel: 'Hora de Lima (Perú)',
-  demoNotice: `Entorno de prueba de ${brand.name}. Las reservas son temporales y los pagos están deshabilitados.`,
+  demoNotice: `Entorno de prueba de ${brand.name}. Usa datos ficticios y una tarjeta de prueba de Culqi.`,
 }
 
 export const navigation = [

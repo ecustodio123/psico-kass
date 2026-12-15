@@ -1,0 +1,85 @@
+import { createLitePaymentHandler, createSupabasePayments, type LiteAuthorizedOrder } from '../../vendor/kafka-pay-lite/lite/server.ts'
+import { json } from '../commercial.ts'
+import { HttpError, isLocal, project, rest, tables, type RestEnv } from './supabase.ts'
+
+type OrderRow = {
+  id: string
+  service_name: string
+  amount_minor: number
+  expires_at: string
+  status: 'held' | 'expired' | 'cancelled' | 'payment_pending' | 'confirmed'
+}
+type CheckoutRow = OrderRow & { contact_email: string }
+
+function orderFor(row: OrderRow) {
+  return { reference: row.id, description: row.service_name, amount: { currency: 'PEN' as const, minorUnits: row.amount_minor } }
+}
+
+function checkout(request: Request, env: RestEnv, load: () => Promise<LiteAuthorizedOrder | null>, buyer?: string) {
+  const key = env.PSICO_SUPABASE_SECRET_KEY
+  const origin = new URL(request.url).origin
+  if (!isLocal(request) || env.CHECKOUT_ORIGIN !== origin || !key || !env.CULQI_PUBLIC_KEY || !env.CULQI_SECRET_KEY) {
+    throw new HttpError('checkout_unavailable', 503)
+  }
+  const payments = createSupabasePayments({ url: project, secretKey: key })
+  const handler = createLitePaymentHandler({
+    origin, publicKey: env.CULQI_PUBLIC_KEY, secretKey: env.CULQI_SECRET_KEY, loadOrder: load,
+    payments: buyer ? { ...payments, async reserve(id, order, method) {
+      // Acquire the commercial allocation before Lite can dispatch a charge.
+      const changed = await rest<{ id: string }[]>(key, tables.bookings, {
+        method: 'PATCH', representation: true, body: { status: 'payment_pending' },
+        query: { select: 'id', id: 'eq.' + id, buyer_id: 'eq.' + buyer, status: 'eq.held',
+          expires_at: 'gt.' + new Date().toISOString() },
+      })
+      if (!changed.length) throw new Error('hold_unavailable')
+      return payments.reserve(id, order, method)
+    } } : payments,
+  })
+  return { ...handler, payments, key }
+}
+
+export async function syncLitePayment(request: Request, env: RestEnv, row: OrderRow) {
+  if (row.status !== 'payment_pending' || env.CHECKOUT_ORIGIN !== new URL(request.url).origin) return row.status
+  const lite = checkout(request, env, async () => null)
+  const evidence = await lite.getConfirmedPayment(orderFor(row))
+  if (evidence?.attemptId === row.id && evidence.method === 'card') {
+    const confirmed = await rest<boolean>(lite.key, 'rpc/psico_rest_confirm_lite', {
+      method: 'POST', body: { p_booking: row.id, p_charge: evidence.chargeId },
+    })
+    if (confirmed) return 'confirmed'
+  }
+
+  // A definitive decline can release the hold. A missing or uncertain result cannot.
+  const attempt = await lite.payments.read(row.id, row.id)
+  if (attempt?.status !== 'declined' || attempt.method !== 'card' ||
+    attempt.amount_minor !== row.amount_minor || attempt.currency !== 'PEN') return row.status
+  const released = await rest<{ id: string }[]>(lite.key, tables.bookings, {
+    method: 'PATCH', representation: true, body: { status: 'cancelled' },
+    query: { select: 'id', id: 'eq.' + row.id, status: 'eq.payment_pending' },
+  })
+  return released.length ? 'cancelled' : row.status
+}
+
+export async function liteCheckout(request: Request, env: RestEnv, buyer: string, id: string) {
+  const key = env.PSICO_SUPABASE_SECRET_KEY
+  if (!key || !isLocal(request) || env.CHECKOUT_ORIGIN !== new URL(request.url).origin) throw new HttpError('checkout_unavailable', 503)
+  const [row] = await rest<CheckoutRow[]>(key, tables.bookings, {
+    query: { select: 'id,service_name,amount_minor,expires_at,status,contact_email', id: 'eq.' + id, buyer_id: 'eq.' + buyer },
+  })
+  if (!row) throw new HttpError('booking_not_found', 404)
+  // This block authorizes the local S/60 DEVS card test only.
+  if (row.amount_minor !== 6000) throw new HttpError('checkout_unavailable', 409)
+  const order = { ...orderFor(row), attemptId: row.id, expiresAt: Date.parse(row.expires_at),
+    email: row.contact_email, mode: 'card' as const }
+  if (request.method === 'POST' && row.status !== 'held') {
+    if (row.status === 'payment_pending') await syncLitePayment(request, env, row)
+    return json({ error: 'payment_not_dispatchable' }, 409)
+  }
+  const lite = checkout(request, env, async () =>
+    ['held','payment_pending','confirmed'].includes(row.status) ? order : null, buyer)
+  const response = await lite.handle(request)
+  if (request.method === 'POST' && response.ok) {
+    await syncLitePayment(request, env, { ...row, status: 'payment_pending' })
+  }
+  return response
+}

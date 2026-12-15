@@ -7,7 +7,7 @@ import { body, HttpError, isLocal, project, respond, rest, tables, type RestEnv 
 
 const account = { name: 'Administración Psico Kass' }
 const time = /^(?:[01]\d|2[0-3]):[0-5]\d$/
-const confirmedSelect = 'id,service_name,amount_minor,duration_minutes,buffer_minutes,starts_at,ends_at'
+const confirmedSelect = 'id,service_name,amount_minor,duration_minutes,buffer_minutes,starts_at,ends_at,payment_verified_at'
 
 function text(value: unknown, max: number) {
   if (typeof value !== 'string' || value.length > max) throw new HttpError('invalid_request')
@@ -23,8 +23,10 @@ function interval(value: { opens?: unknown; closes?: unknown }) {
   if (!time.test(opens) || (!time.test(closes) && closes !== '24:00') || closes <= opens) throw new HttpError('invalid_request')
   return { opens, closes }
 }
-function booking(row: Omit<AdminBooking, 'reference' | 'code' | 'method' | 'environment' | 'payment_at'>): AdminBooking {
-  return { ...row, reference: row.id, code: row.id.slice(0, 8).toUpperCase(), method: null, environment: null, payment_at: null }
+type ConfirmedRow = Omit<AdminBooking, 'reference' | 'code' | 'method' | 'environment' | 'payment_at'> & { payment_verified_at: string }
+function booking({ payment_verified_at, ...row }: ConfirmedRow): AdminBooking {
+  return { ...row, reference: row.id, code: row.id.slice(0, 8).toUpperCase(),
+    method: 'card', environment: 'DEVS', payment_at: payment_verified_at }
 }
 
 export function adminRest(request: Request, env: RestEnv) {
@@ -54,7 +56,12 @@ export function adminRest(request: Request, env: RestEnv) {
     await authorize(token)
     if (method === 'GET') {
       if (resource === 'session') return json(account)
-      if (resource === 'payments') return json([])
+      if (resource === 'payments') {
+        const rows = await rest<ConfirmedRow[]>(key, tables.bookings, { token, query: {
+          select: confirmedSelect, status: 'eq.confirmed', order: 'payment_verified_at.desc,id',
+        } })
+        return json(rows.map(booking))
+      }
       if (resource === 'services') return json(await rest(key, tables.services, { token, query: { order: 'name,id' } }))
       if (resource === 'home' || resource === 'bookings') {
         const today = todayInZone()
@@ -62,7 +69,7 @@ export function adminRest(request: Request, env: RestEnv) {
         if (day && !validDay(day)) throw new HttpError('invalid_request')
         const search = url.searchParams.get('search')?.trim().toLowerCase()
         if (search && !/^[0-9a-f-]{1,36}$/.test(search)) return json([])
-        const rows = await rest<AdminBooking[]>(key, tables.bookings, { token, query: {
+        const rows = await rest<ConfirmedRow[]>(key, tables.bookings, { token, query: {
           select: confirmedSelect, status: 'eq.confirmed', order: 'starts_at,id',
           ...(day ? { starts_at: 'gte.' + day + 'T00:00:00-05:00' } : {}),
         } })
