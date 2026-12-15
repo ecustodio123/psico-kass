@@ -21,3 +21,19 @@ Abrir `http://127.0.0.1:43872/reservar` y usar datos ficticios y una tarjeta de
 prueba de Culqi. El origen y el importe están limitados a esta prueba de S/ 60.
 La cita aparece en Citas y Pagos después de verificar el pago. Si el resultado
 es incierto, el horario sigue bloqueado y la misma reserva no permite otro cargo.
+
+## Resultado de la prueba manual del 14 de diciembre de 2026
+
+- **Culqi DEVS:** `GET /v2/charges/{id}` autenticado devolvió HTTP 200.
+  El cargo terminado en `HZD6rS` quedó capturado a las 22:19:21 (Lima) por
+  S/ 60.00 PEN, con resultado `AUT0000`, importe íntegro, cero devoluciones,
+  sin disputa y con `duplicated: false`.
+- **Supabase:** la referencia de reserva e intento
+  `702d74c8-c190-4da2-9780-fac6aabdc3ea` coincidió con la correlación
+  devuelta por Culqi. Lite registró `paid` a las 22:19:22 (Lima).
+  La cita del 15 de diciembre a las 09:00 (Lima) figuró como `confirmed`.
+- **Duplicados:** el conteo exacto devolvió un pago por referencia, un pago por
+  cargo y una cita por clave de idempotencia del comprador.
+
+La verificación usó consultas de solo lectura. La prueba manual fue el único
+cargo observado para la reserva y no se publicó ningún despliegue.
