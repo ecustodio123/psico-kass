@@ -15,10 +15,16 @@ function orderFor(row: OrderRow) {
   return { reference: row.id, description: row.service_name, amount: { currency: 'PEN' as const, minorUnits: row.amount_minor } }
 }
 
+function checkoutOrigin(request: Request, env: RestEnv) {
+  const origin = new URL(request.url).origin
+  const configured = env.CHECKOUT_ORIGIN?.trim().replace(/\/$/, '')
+  return configured === origin && (isLocal(request) || origin === 'https://psico-kass.pages.dev') ? origin : null
+}
+
 function checkout(request: Request, env: RestEnv, load: () => Promise<LiteAuthorizedOrder | null>, buyer?: { id: string; pending: boolean }) {
   const key = env.PSICO_SUPABASE_SECRET_KEY
-  const origin = new URL(request.url).origin
-  if (!isLocal(request) || env.CHECKOUT_ORIGIN !== origin || !key || !env.CULQI_PUBLIC_KEY || !env.CULQI_SECRET_KEY) {
+  const origin = checkoutOrigin(request, env)
+  if (!origin || !key || !env.CULQI_PUBLIC_KEY || !env.CULQI_SECRET_KEY) {
     throw new HttpError('checkout_unavailable', 503)
   }
   const payments = createSupabasePayments({ url: project, secretKey: key })
@@ -44,7 +50,7 @@ function checkout(request: Request, env: RestEnv, load: () => Promise<LiteAuthor
 }
 
 export async function syncLitePayment(request: Request, env: RestEnv, row: OrderRow) {
-  if (row.status !== 'payment_pending' || env.CHECKOUT_ORIGIN !== new URL(request.url).origin) return row.status
+  if (row.status !== 'payment_pending' || !checkoutOrigin(request, env)) return row.status
   const lite = checkout(request, env, async () => null)
   const evidence = await lite.getConfirmedPayment(orderFor(row))
   if (evidence?.attemptId === row.id && (evidence.method === 'card' || evidence.method === 'yape')) {
@@ -67,12 +73,12 @@ export async function syncLitePayment(request: Request, env: RestEnv, row: Order
 
 export async function liteCheckout(request: Request, env: RestEnv, buyer: string, id: string) {
   const key = env.PSICO_SUPABASE_SECRET_KEY
-  if (!key || !isLocal(request) || env.CHECKOUT_ORIGIN !== new URL(request.url).origin) throw new HttpError('checkout_unavailable', 503)
+  if (!key || !checkoutOrigin(request, env)) throw new HttpError('checkout_unavailable', 503)
   const [row] = await rest<CheckoutRow[]>(key, tables.bookings, {
     query: { select: 'id,service_name,amount_minor,expires_at,status,contact_email', id: 'eq.' + id, buyer_id: 'eq.' + buyer },
   })
   if (!row) throw new HttpError('booking_not_found', 404)
-  // All methods share the original local S/60 authorization.
+  // All methods share the original S/60 DEVS authorization.
   if (row.amount_minor !== 6000) throw new HttpError('checkout_unavailable', 409)
   const modes = new URL(request.url).searchParams.getAll('mode')
   const mode = modes[0] ?? 'card'

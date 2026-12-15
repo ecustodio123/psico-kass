@@ -41,3 +41,10 @@ es incierto, el horario sigue bloqueado y la misma reserva no permite otro cargo
 
 La verificación usó consultas de solo lectura. La prueba manual fue el único
 cargo observado para la reserva y no se publicó ningún despliegue.
+
+## Despliegue manual
+
+Cloudflare Pages Production usa `CHECKOUT_ORIGIN=https://psico-kass.pages.dev`
+y la bandera de compatibilidad `fetch_redirect_error`. El checkout mantiene las
+llaves Culqi DEVS y valida el origen de cada solicitud. Para volver a la demo
+simulada, elegir el despliegue `bca9d008-1cd2-4725-8ca5-9bc0154c14fd` en Pages.
