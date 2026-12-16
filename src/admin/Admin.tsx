@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { CalendarDays, CalendarClock, ClipboardList, CreditCard, House, LogOut, Plus, Search, ArrowRight, X } from 'lucide-react'
+import { CalendarDays, CalendarClock, ClipboardList, CreditCard, FileText, House, LogOut, Plus, Search, ArrowRight, X } from 'lucide-react'
 import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import type { AdminAvailability, AdminBooking, AdminService, AvailabilityException, WeeklyInterval } from '../../shared/admin/types'
+import { materialDownloadUrl, type SupportMaterial } from '../../shared/support-material'
 import './admin.css'
 
 const links = [
@@ -10,12 +11,15 @@ const links = [
   { name: 'Servicios', to: '/admin/servicios', icon: ClipboardList },
   { name: 'Disponibilidad', to: '/admin/disponibilidad', icon: CalendarClock },
   { name: 'Pagos', to: '/admin/pagos', icon: CreditCard },
+  { name: 'Material de apoyo', to: '/admin/materiales', icon: FileText },
 ]
 const messages: Record<string, string> = {
   authentication_required: 'Tu sesión terminó. Ingresa de nuevo.',
   invalid_credentials: 'El correo o la contraseña son incorrectos.',
   admin_required: 'Esta cuenta no tiene acceso al panel.',
   invalid_request: 'Revisa los datos ingresados.',
+  invalid_pdf: 'Selecciona un archivo PDF válido.',
+  material_too_large: 'El PDF debe pesar como máximo 6 MB.',
   rate_limited: 'Demasiados intentos. Espera unos minutos antes de volver a ingresar.',
   booking_locked: 'La reserva venció o ya inició el checkout. La cita quedó sin cambios.',
   attendance_unavailable: 'La asistencia se registra después del fin de la sesión confirmada.',
@@ -42,7 +46,8 @@ class AdminError extends Error {
 async function api<T>(path: string, method = 'GET', data?: object, signal?: AbortSignal): Promise<T> {
   const result = await fetch('/api/admin/' + path, {
     method, signal, credentials: 'same-origin', cache: 'no-store',
-    ...(data ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) } : {}),
+    ...(data instanceof FormData ? { body: data }
+      : data ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) } : {}),
   })
   if (!result.ok) {
     const error = await result.json().catch(() => ({}))
@@ -71,7 +76,12 @@ function useData<T>(path: string) {
     })
     return () => controller.abort()
   }, [path, version, navigate])
-  return { ...state, refresh: () => refresh(value => value + 1) }
+  return {
+    ...state,
+    refresh: () => refresh(value => value + 1),
+    update: (change: (value: T) => T) => setState(current =>
+      current.value === undefined ? current : { ...current, value: change(current.value) }),
+  }
 }
 
 function useSave(done: () => void) {
@@ -254,17 +264,22 @@ function Services() {
   </>
 }
 
-function WeeklyForm({ weekday, slots }: { weekday: number; slots: WeeklyInterval[] }) {
+function WeeklyForm({ weekday, serviceId, slots, onSaved }: {
+  weekday: number; serviceId: string; slots: WeeklyInterval[]; onSaved: (intervals: WeeklyInterval[]) => void
+}) {
   const [intervals, setIntervals] = useState(slots)
   const [saved, setSaved] = useState(false)
-  const { save, busy, message } = useSave(() => setSaved(true))
+  const { save, busy, message } = useSave(() => {
+    onSaved(intervals)
+    setSaved(true)
+  })
   function change(id: string, key: 'opens' | 'closes', value: string) {
     setSaved(false)
     setIntervals(rows => rows.map(row => row.id === id ? { ...row, [key]: value } : row))
   }
   return <form className="adm-weekly-day" onSubmit={event => {
     event.preventDefault()
-    void save('weekly', 'POST', { weekday, intervals: intervals.map(({ opens, closes }) => ({ opens, closes })) })
+    void save('weekly', 'POST', { weekday, service_id: serviceId || null, intervals: intervals.map(({ opens, closes }) => ({ opens, closes })) })
   }}>
     <div><h3>{weekdays[weekday - 1]}</h3><small>{intervals.length ? 'Disponible' : 'Sin atención'}</small></div>
     <div className="adm-intervals">{intervals.map((row, index) => <div className="adm-inline" key={row.id}>
@@ -281,13 +296,17 @@ function WeeklyForm({ weekday, slots }: { weekday: number; slots: WeeklyInterval
     </div>
     <div className="adm-actions">
       <button type="button" disabled={intervals.length >= 8} onClick={() => { setSaved(false); setIntervals(rows =>
-        [...rows, { id: crypto.randomUUID(), weekday, opens: '', closes: '' }]) }}><Plus size={15} /> Intervalo</button>
+        [...rows, { id: crypto.randomUUID(), weekday, service_id: serviceId || null, opens: '', closes: '' }]) }}><Plus size={15} /> Intervalo</button>
       <button className="adm-primary" disabled={busy}>Guardar<span className="adm-sr"> {weekdays[weekday - 1]}</span></button>
     </div>
   </form>
 }
 
-function ExceptionForm({ item, close, refresh }: { item?: AvailabilityException; close: () => void; refresh: () => void }) {
+type ServiceOption = Pick<AdminService, 'id' | 'name'>
+
+function ExceptionForm({ item, services, serviceId, serviceAvailability, close, refresh }: {
+  item?: AvailabilityException; services: ServiceOption[]; serviceId: string; serviceAvailability: boolean; close: () => void; refresh: () => void
+}) {
   const [fullDay, setFullDay] = useState(!item || (item.opens === '00:00' && item.closes === '24:00'))
   const { save, busy, message } = useSave(() => { close(); refresh() })
   return <form className="adm-section" onSubmit={event => {
@@ -296,6 +315,10 @@ function ExceptionForm({ item, close, refresh }: { item?: AvailabilityException;
   }}>
     <div className="adm-row"><h3>{item ? 'Editar bloqueo' : 'Nuevo bloqueo'}</h3><button type="button" onClick={close} aria-label="Cerrar bloqueo"><X size={18} /></button></div>
     <div className="adm-inline">
+      {serviceAvailability && <label>Aplicar bloqueo a<select name="service_id" defaultValue={item ? item.service_id ?? '' : serviceId}>
+        <option value="">Todos los servicios</option>
+        {services.map(service => <option key={service.id} value={service.id}>{service.name}</option>)}
+      </select></label>}
       <label>Fecha del bloqueo<input name="day" type="date" defaultValue={item?.day} required /></label>
       <label className="adm-check"><input type="checkbox" checked={fullDay} onChange={event => setFullDay(event.target.checked)} /> Todo el día</label>
       {!fullDay && <>
@@ -311,7 +334,9 @@ function ExceptionForm({ item, close, refresh }: { item?: AvailabilityException;
 }
 
 function Availability() {
-  const { value, error, refresh } = useData<AdminAvailability>('availability')
+  const { value, error, refresh, update } = useData<AdminAvailability>('availability')
+  const [serviceId, setServiceId] = useState('')
+  const services = value?.services ?? []
   const [editing, setEditing] = useState<string>()
   const [deleting, setDeleting] = useState<string>()
   const { save, busy, message } = useSave(() => { setDeleting(undefined); refresh() })
@@ -321,18 +346,35 @@ function Availability() {
     {value ? <>
       <section className="adm-card adm-section">
         <h2>Horario semanal</h2>
-        {weekdays.map((day, index) => <WeeklyForm key={day} weekday={index + 1}
-          slots={value.weekly.filter(row => row.weekday === index + 1)} />)}
+        {value.serviceAvailability ? <div className="adm-inline">
+          <label>Asignar horario a<select value={serviceId} onChange={event => setServiceId(event.target.value)}>
+            <option value="">Todos los servicios (general)</option>
+            {services.map(service => <option key={service.id} value={service.id}>{service.name}</option>)}
+          </select></label>
+        </div> : <p className="adm-caption">El horario general está disponible. La configuración por servicio requiere la migración de Supabase.</p>}
+        {serviceId && <p className="adm-caption">
+          Al guardar intervalos propios, la semana del servicio reemplaza el horario general. Los días sin intervalos quedan cerrados.
+          Para volver al horario general, quita todos los intervalos propios.
+        </p>}
+        {weekdays.map((day, index) => <WeeklyForm key={JSON.stringify([serviceId, day])} weekday={index + 1}
+          serviceId={serviceId}
+          slots={value.weekly.filter(row => row.weekday === index + 1 && (row.service_id ?? '') === serviceId)}
+          onSaved={intervals => update(current => ({
+            ...current,
+            weekly: [...current.weekly.filter(row =>
+              row.weekday !== index + 1 || (row.service_id ?? '') !== serviceId), ...intervals],
+          }))} />)}
       </section>
       <section className="adm-card adm-section">
         <div className="adm-row"><h2>Bloqueos y excepciones</h2>
           <button className="adm-primary" onClick={() => setEditing('new')}><Plus size={17} /> Nuevo bloqueo</button></div>
         <p className="adm-caption">Los bloqueos conservan las citas confirmadas. Aquí verás si coinciden con algún bloqueo.</p>
         {editing && <ExceptionForm key={editing} item={value.exceptions.find(row => row.id === editing)}
-          close={() => setEditing(undefined)} refresh={refresh} />}
-        {value.exceptions.length ? <div className="adm-table"><table><thead><tr><th>Fecha</th><th>Horario</th><th>Motivo</th><th>Citas confirmadas</th><th>Acciones</th></tr></thead>
+          services={services} serviceId={serviceId} serviceAvailability={value.serviceAvailability === true} close={() => setEditing(undefined)} refresh={refresh} />}
+        {value.exceptions.length ? <div className="adm-table"><table><thead><tr><th>Fecha</th><th>Horario</th><th>Servicio</th><th>Motivo</th><th>Citas confirmadas</th><th>Acciones</th></tr></thead>
           <tbody>{value.exceptions.map(row => <tr key={row.id}><td>{row.day}</td>
             <td>{row.opens === '00:00' && row.closes === '24:00' ? 'Todo el día' : row.opens + ' a ' + row.closes}</td>
+            <td>{row.service_id ? services.find(service => service.id === row.service_id)?.name ?? row.service_id : 'Todos los servicios'}</td>
             <td>{row.reason || '—'}</td><td>{row.affected ? <span className="adm-pill">{row.affected === 1 ? '1 cita coincide' : row.affected + ' citas coinciden'}</span> : 'Ninguna'}</td>
             <td><div className="adm-actions"><button onClick={() => setEditing(row.id)}>Editar</button>
               {deleting === row.id
@@ -342,6 +384,44 @@ function Availability() {
         <Notice>{message}</Notice>
       </section>
     </> : <ReadState error={error} />}
+  </>
+}
+
+function Materials() {
+  const { value, error, refresh } = useData<SupportMaterial[]>('materiales')
+  const form = useRef<HTMLFormElement>(null)
+  const [published, setPublished] = useState(false)
+  const { save, busy, message } = useSave(() => {
+    form.current?.reset()
+    setPublished(true)
+    refresh()
+  })
+
+  return <>
+    <h1>Material de apoyo</h1>
+    <p className="adm-intro">Los PDFs publicados se pueden descargar desde la página de inicio.</p>
+    <form ref={form} className="adm-card adm-section" onSubmit={event => {
+      event.preventDefault()
+      setPublished(false)
+      void save('materiales', 'POST', new FormData(event.currentTarget))
+    }}>
+      <div className="adm-fields">
+        <label>Título<input name="title" maxLength={120} required disabled={busy} /></label>
+        <label>Descripción breve (opcional)<input name="description" maxLength={400} disabled={busy} /></label>
+        <label>Archivo PDF<input type="file" name="file" accept=".pdf,application/pdf" required disabled={busy} /></label>
+      </div>
+      <p className="adm-caption">Tamaño máximo de 6 MB.</p>
+      <button type="submit" className="adm-primary" disabled={busy}>{busy ? 'Subiendo…' : 'Publicar PDF'}</button>
+      <Notice>{message}</Notice>
+      {published && <p role="status">PDF publicado.</p>}
+    </form>
+    {value ? <div className="adm-card adm-table">
+      {value.length ? <table><thead><tr><th>Título</th><th>Descripción</th><th>Archivo</th></tr></thead>
+        <tbody>{value.map(material => <tr key={material.id}>
+          <td>{material.title}</td><td>{material.description || '—'}</td>
+          <td><a className="text-link" href={materialDownloadUrl(material.id)} aria-label={'Descargar ' + material.title}>Descargar PDF</a></td>
+        </tr>)}</tbody></table> : <p className="adm-empty">Aún no hay materiales publicados.</p>}
+    </div> : <ReadState error={error} />}
   </>
 }
 
@@ -396,6 +476,7 @@ export default function Admin() {
         <Route path="citas" element={<Bookings />} />
         <Route path="servicios" element={<Services />} />
         <Route path="disponibilidad" element={<Availability />} />
+        <Route path="materiales" element={<Materials />} />
         <Route path="pagos" element={<Bookings key="payments" payments />} />
         <Route path="*" element={<Navigate to="/admin" replace />} />
       </Routes></main>

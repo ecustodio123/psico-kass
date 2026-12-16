@@ -25,6 +25,7 @@ export interface AdminBooking {
 
 export interface WeeklyInterval {
   id: string
+  service_id?: string | null
   weekday: number
   opens: string
   closes: string
@@ -32,6 +33,7 @@ export interface WeeklyInterval {
 
 export interface AvailabilityException {
   id: string
+  service_id?: string | null
   day: string
   opens: string
   closes: string
@@ -40,6 +42,8 @@ export interface AvailabilityException {
 }
 
 export interface AdminAvailability {
+  serviceAvailability?: boolean
+  services?: Pick<AdminService, 'id' | 'name'>[]
   weekly: WeeklyInterval[]
   exceptions: AvailabilityException[]
 }

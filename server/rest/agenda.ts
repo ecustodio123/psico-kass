@@ -1,3 +1,4 @@
+import { downloadMaterial, listMaterials } from './materials.ts'
 import { TZDate } from '@date-fns/tz'
 import type { AdminService, AvailabilityException, WeeklyInterval } from '../../shared/admin/types.ts'
 import type { CommercialBooking, CommercialService } from '../../shared/commercial.ts'
@@ -81,18 +82,37 @@ function holdInput(input: Record<string, unknown>) {
   }
 }
 
+export async function readWeeklyAvailability(key: string, token?: string, scope?: string) {
+  const query = { select: 'id,weekday,opens,closes', order: 'weekday,opens' }
+  try {
+    const weekly = await rest<WeeklyInterval[]>(key, tables.weekly, {
+      token, query: { ...query, select: query.select + ',service_id', ...(scope ? { or: scope } : {}) },
+    })
+    return { weekly, serviceAvailability: true }
+  } catch (error) {
+    if (!(error instanceof HttpError) || error.databaseCode !== '42703') throw error
+    const weekly = await rest<WeeklyInterval[]>(key, tables.weekly, { token, query })
+    return { weekly, serviceAvailability: false }
+  }
+}
+
 async function availability(key: string, service: CommercialService) {
   const now = new Date()
   const today = todayInZone(now)
   const end = horizonEnd(today)
-  const [weekly, exceptions, busy] = await Promise.all([
-    rest<WeeklyInterval[]>(key, tables.weekly, { query: { select: 'weekday,opens,closes', order: 'weekday,opens' } }),
-    rest<AvailabilityException[]>(key, tables.exceptions, { query: { select: 'day,opens,closes', and: `(day.gte.${today},day.lte.${end})` } }),
+  const scope = `(service_id.is.null,service_id.eq.${service.id})`
+  const { weekly, serviceAvailability } = await readWeeklyAvailability(key, undefined, scope)
+  const [exceptions, busy] = await Promise.all([
+    rest<AvailabilityException[]>(key, tables.exceptions, {
+      query: { select: 'day,opens,closes', ...(serviceAvailability ? { or: scope } : {}), and: `(day.gte.${today},day.lte.${end})` },
+    }),
     rest<BusyRow[]>(key, tables.bookings, { query: {
       select: 'starts_at,busy_until,status,expires_at', and: `(starts_at.gte.${midnight(offsetDay(today, -1))},starts_at.lt.${midnight(offsetDay(end, 1))})`,
       or: `(status.in.(confirmed,payment_pending),and(status.eq.held,expires_at.gt.${now.toISOString()}))`,
     } }),
   ])
+  const serviceWeekly = weekly.filter(row => row.service_id === service.id)
+  const windows = serviceWeekly.length ? serviceWeekly : weekly.filter(row => row.service_id == null)
   const slots = []
   for (let day = today; day <= end; day = offsetDay(day, 1)) {
     const weekday = calendarDate(day).getDay() || 7
@@ -107,7 +127,7 @@ async function availability(key: string, service: CommercialService) {
     }))
     slots.push(...generateSlots({ day, now, sessionStart: today, occupied,
       service: { ...service, price: service.priceMinor / 100, active: true },
-      schedule: { windows: weekly.filter(row => row.weekday === weekday).map(window),
+      schedule: { windows: windows.filter(row => row.weekday === weekday).map(window),
         blocked: exceptions.filter(row => row.day === day).map(window) },
     }))
   }
@@ -121,6 +141,9 @@ export function commercialRest(request: Request, env: RestEnv) {
     const url = new URL(request.url)
     const path = url.pathname.slice('/api/commercial'.length)
     const method = request.method
+    if (method === 'GET' && path === '/materiales') return listMaterials(key)
+    const material = path.match(/^\/materiales\/([^/]+)$/)
+    if (method === 'GET' && material) return downloadMaterial(key, material[1])
     const buyer = owner(request)
     if (method === 'POST' && path === '/guest') {
       return json({ role: 'buyer' }, 200, buyer.id ? {} : { 'Set-Cookie': buyer.cookie() })

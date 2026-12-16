@@ -365,3 +365,40 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--plum); width: 
 .psico-checkout .kp-commercial__provider label { display: grid; gap: .25rem; }
 .psico-checkout .kp-commercial__provider select { border: 1px solid var(--line-control); border-radius: .5rem; padding: .55rem; }
 .psico-checkout .kp-commercial__provider button { background: var(--plum); color: var(--paper); min-height: 2.85rem; border-radius: 2rem; }
+
+/* Downloadable support resources */
+.support-materials { background: var(--lilac-wash); }
+.support-materials h2 { margin-bottom: clamp(1rem, 2.5vw, 1.75rem); }
+.materials-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 1rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.material-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: .8rem;
+  min-width: 0;
+  padding: clamp(1rem, 2.5vw, 1.5rem);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.material-card h3, .material-card p { margin: 0; overflow-wrap: anywhere; }
+.material-card a { margin-top: auto; }
+.material-icon {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  color: var(--plum);
+  background: var(--lilac-wash);
+  border-radius: .65rem;
+}
+.material-skeleton span { display: block; height: .9rem; width: 85%; background: var(--lilac-wash); border-radius: .35rem; }
+.material-skeleton span:first-child { width: 2.75rem; height: 2.75rem; }
+.material-skeleton span:last-child { width: 55%; }

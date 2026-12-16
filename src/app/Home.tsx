@@ -1,5 +1,6 @@
-import { useRef, useState, type KeyboardEvent } from 'react'
-import { ArrowDown, ArrowRight, ArrowUpRight, CalendarDays, Check, Clock3, Flower2, HeartHandshake, Leaf, LockKeyhole, Monitor, ShieldCheck, Sparkles, Sprout, Waves, Wind } from 'lucide-react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { ArrowDown, ArrowRight, ArrowUpRight, CalendarDays, Check, Clock3, Download, FileText, Flower2, HeartHandshake, Leaf, LockKeyhole, Monitor, ShieldCheck, Sparkles, Sprout, Waves, Wind } from 'lucide-react'
+import { materialDownloadUrl, type SupportMaterial } from '../../shared/support-material'
 import { services } from '../config/booking'
 import { site } from '../config/site'
 import { articles, getFaq, home, methodology } from '../content/editorial'
@@ -79,6 +80,43 @@ function Methodology() {
   </section>
 }
 
+function SupportMaterials() {
+  const [materials, setMaterials] = useState<SupportMaterial[] | 'unavailable'>()
+  useEffect(() => {
+    const controller = new AbortController()
+    void fetch('/api/commercial/materiales', { signal: controller.signal })
+      .then(response => {
+        if (!response.ok) throw new Error('materiales')
+        return response.json() as Promise<SupportMaterial[]>
+      })
+      .then(rows => { if (!controller.signal.aborted) setMaterials(rows) })
+      .catch(() => { if (!controller.signal.aborted) setMaterials('unavailable') })
+    return () => controller.abort()
+  }, [])
+
+  return <section id="material-de-apoyo" className="section support-materials" aria-labelledby="materials-heading">
+    <Container>
+      <h2 id="materials-heading">Material de apoyo</h2>
+      {materials === undefined ? <>
+        <p className="sr-only" role="status">Cargando material de apoyo…</p>
+        <div className="materials-grid" aria-hidden="true">
+          {[0, 1, 2].map(item => <div className="material-card material-skeleton" key={item}><span /><span /><span /></div>)}
+        </div>
+      </> : materials === 'unavailable' ? <p>El material de apoyo no está disponible en este momento.</p>
+        : materials.length ? <ul className="materials-grid">
+          {materials.map(material => <li className="material-card" key={material.id}>
+            <div className="material-icon"><FileText size={24} aria-hidden="true" /></div>
+            <h3>{material.title}</h3>
+            {material.description && <p>{material.description}</p>}
+            <a className="text-link" href={materialDownloadUrl(material.id)} aria-label={'Descargar ' + material.title + ' en PDF'}>
+              Descargar PDF <Download size={16} aria-hidden="true" />
+            </a>
+          </li>)}
+        </ul> : <p>Aún no hay materiales publicados.</p>}
+    </Container>
+  </section>
+}
+
 export default function Home() {
   const service = services.find(item => item.active)
   return <main id="contenido">
@@ -108,6 +146,7 @@ export default function Home() {
       <SectionHeading title="Un espacio para aprender sobre salud mental." />
       <div className="article-list">{articles.map(([title, detail]) => <Accordion key={title} title={title}><p>{detail}</p></Accordion>)}</div>
     </Container></section>
+    <SupportMaterials />
     <section id="preguntas" className="section"><Container className="faq-layout">
       <SectionHeading label="Antes de empezar" title="Preguntas frecuentes." />
       <div>{getFaq(service?.duration).map(([question, answer]) => <Accordion key={question} title={question}><p>{answer}</p></Accordion>)}</div>

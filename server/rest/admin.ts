@@ -1,8 +1,9 @@
-import type { AdminBooking, AdminService, AvailabilityException, WeeklyInterval } from '../../shared/admin/types.ts'
+import { listMaterials, uploadMaterial } from './materials.ts'
+import type { AdminBooking, AdminService, AvailabilityException } from '../../shared/admin/types.ts'
 import { todayInZone } from '../../src/booking/availability.ts'
 import { adminAuth } from '../admin/auth.ts'
 import { json, uuid } from '../commercial.ts'
-import { localTime, validDay } from './agenda.ts'
+import { localTime, readWeeklyAvailability, validDay } from './agenda.ts'
 import { body, HttpError, isLocal, project, respond, rest, tables, type RestEnv } from './supabase.ts'
 
 const account = { name: 'Administración Psico Kass' }
@@ -12,6 +13,11 @@ const confirmedSelect = 'id,service_name,amount_minor,duration_minutes,buffer_mi
 function text(value: unknown, max: number) {
   if (typeof value !== 'string' || value.length > max) throw new HttpError('invalid_request')
   return value.trim()
+}
+function availabilityService(value: unknown) {
+  if (value === undefined || value === null || value === '') return null
+  if (typeof value !== 'string' || !/^[a-z0-9-]{1,64}$/.test(value)) throw new HttpError('invalid_request')
+  return value
 }
 function integer(value: unknown, min: number, max: number) {
   if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) throw new HttpError('invalid_request')
@@ -54,6 +60,11 @@ export function adminRest(request: Request, env: RestEnv) {
     if (resource === 'logout' && method === 'POST') return auth.logout(request)
     const token = auth.tokenFrom(request)
     await authorize(token)
+    if (resource === 'materiales' && (method === 'GET' || method === 'POST')) {
+      const serviceKey = env.PSICO_SUPABASE_SECRET_KEY
+      if (!serviceKey) throw new HttpError('unavailable', 503)
+      return method === 'GET' ? listMaterials(serviceKey) : uploadMaterial(request, serviceKey)
+    }
     if (method === 'GET') {
       if (resource === 'session') return json(account)
       if (resource === 'payments') {
@@ -99,17 +110,22 @@ export function adminRest(request: Request, env: RestEnv) {
           upcoming: upcoming.slice(0, 8).map(row => booking(row)) })
       }
       if (resource === 'availability') {
-        const [weekly, exceptions, bookings] = await Promise.all([
-          rest<WeeklyInterval[]>(key, tables.weekly, { token, query: { order: 'weekday,opens' } }),
+        const { weekly, serviceAvailability } = await readWeeklyAvailability(key, token)
+        const [services, exceptions, bookings] = await Promise.all([
+          serviceAvailability
+            ? rest<Pick<AdminService, 'id' | 'name'>[]>(key, tables.services, { token, query: { select: 'id,name', order: 'name,id' } })
+            : [],
           rest<AvailabilityException[]>(key, tables.exceptions, { token, query: { order: 'day,opens' } }),
-          rest<AdminBooking[]>(key, tables.bookings, { token, query: {
-            status: 'eq.confirmed', starts_at: 'gte.' + todayInZone() + 'T00:00:00-05:00', select: 'starts_at,ends_at',
+          rest<{ starts_at: string; ends_at: string; service_id?: string }[]>(key, tables.bookings, { token, query: {
+            status: 'eq.confirmed', starts_at: 'gte.' + todayInZone() + 'T00:00:00-05:00', select: serviceAvailability ? 'starts_at,ends_at,service_id' : 'starts_at,ends_at',
           } }),
         ])
         return json({
+          services, serviceAvailability,
           weekly: weekly.map(row => ({ ...row, opens: row.opens.slice(0, 5), closes: row.closes.slice(0, 5) })),
           exceptions: exceptions.map(row => ({ ...row, opens: row.opens.slice(0, 5), closes: row.closes.slice(0, 5),
-            affected: bookings.filter(visit => todayInZone(new Date(visit.starts_at)) === row.day &&
+            affected: bookings.filter(visit => (!row.service_id || row.service_id === visit.service_id) &&
+              todayInZone(new Date(visit.starts_at)) === row.day &&
               localTime(visit.starts_at) < row.closes.slice(0, 5) &&
               (todayInZone(new Date(visit.ends_at)) > row.day || localTime(visit.ends_at) > row.opens.slice(0, 5))).length,
           })),
@@ -120,8 +136,10 @@ export function adminRest(request: Request, env: RestEnv) {
       const input = await body(request)
       if (resource === 'weekly') {
         if (!Array.isArray(input.intervals) || input.intervals.length > 8) throw new HttpError('invalid_request')
+        const serviceId = availabilityService(input.service_id)
         await rest(key, 'rpc/psico_rest_save_weekly', { method: 'POST', token,
-          body: { p_day: integer(input.weekday, 1, 7), p_intervals: input.intervals.map(interval) } })
+          body: { p_day: integer(input.weekday, 1, 7), p_intervals: input.intervals.map(interval),
+            ...(serviceId ? { p_service: serviceId } : {}) } })
       } else if (resource === 'services') {
         const id = input.id
         if (id !== undefined && (typeof id !== 'string' || !/^[a-z0-9-]{1,64}$/.test(id))) throw new HttpError('invalid_request')
@@ -142,7 +160,8 @@ export function adminRest(request: Request, env: RestEnv) {
         const range = input.fullDay === true ? { opens: '00:00', closes: '24:00' } : interval(input)
         const changed = await rest<AvailabilityException[]>(key, tables.exceptions, {
           method: id ? 'PATCH' : 'POST', token, query: id ? { id: 'eq.' + id } : {}, representation: true,
-          body: { ...range, day: input.day, reason: text(input.reason, 160) },
+          body: { ...range, day: input.day, reason: text(input.reason, 160),
+            ...(input.service_id !== undefined ? { service_id: availabilityService(input.service_id) } : {}) },
         })
         if (!changed.length) throw new HttpError('not_found', 404)
       }

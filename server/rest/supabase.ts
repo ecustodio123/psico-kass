@@ -14,7 +14,7 @@ export const tables = {
 }
 
 export class HttpError extends Error {
-  constructor(readonly code: string, readonly status = 400) { super(code) }
+  constructor(readonly code: string, readonly status = 400, readonly databaseCode?: string) { super(code) }
 }
 
 export async function rest<T>(key: string, path: string, options: {
@@ -36,12 +36,15 @@ export async function rest<T>(key: string, path: string, options: {
     const failure = await response.json().catch(() => ({}))
     const message = failure.message
     if (response.status === 401) throw new HttpError('authentication_required', 401)
-    if (response.status === 403) throw new HttpError('admin_required', 403)
+    if (response.status === 403) {
+      if (failure.code === '42501' && message !== 'admin_required') throw new HttpError('unavailable', 503, failure.code)
+      throw new HttpError('admin_required', 403)
+    }
     if (['23P01','23505'].includes(failure.code) || message === 'overlap') throw new HttpError('overlap', 409)
     if (['slot_unavailable','idempotency_conflict','active_hold_exists'].includes(message)) throw new HttpError(message, 409)
     if (message === 'booking_rate_limited') throw new HttpError(message, 429)
-    if (['22007','22008','22P02','23502','23514'].includes(failure.code) || message === 'invalid_request') throw new HttpError('invalid_request')
-    throw new HttpError('unavailable', 503)
+    if (['22007','22008','22P02','23502','23503','23514'].includes(failure.code) || message === 'invalid_request') throw new HttpError('invalid_request')
+    throw new HttpError('unavailable', 503, failure.code)
   }
   if (response.status === 204 || response.headers.get('content-length') === '0') return undefined as T
   return response.json()
