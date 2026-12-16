@@ -16,7 +16,8 @@ export default defineConfig({
   }, {
     name: 'site-metadata',
     transformIndexHtml(html) {
-      return html.replaceAll('%SITE_TITLE%', site.title)
+      return html.replaceAll('%SITE_NAME%', site.brand.name)
+        .replaceAll('%SITE_TITLE%', site.title)
         .replaceAll('%SITE_DESCRIPTION%', site.description)
         .replaceAll('%SITE_ROBOTS%', site.indexable ? 'index, follow' : 'noindex, nofollow')
         .replaceAll('%SITE_IMAGE%', site.professional.photos.hero.src)

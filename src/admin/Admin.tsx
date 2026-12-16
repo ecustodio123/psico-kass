@@ -3,6 +3,7 @@ import { CalendarDays, CalendarClock, ClipboardList, CreditCard, FileText, House
 import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import type { AdminAvailability, AdminBooking, AdminService, AvailabilityException, WeeklyInterval } from '../../shared/admin/types'
 import { materialDownloadUrl, type SupportMaterial } from '../../shared/support-material'
+import { site } from '../config/site'
 import './admin.css'
 
 const links = [
@@ -104,7 +105,7 @@ function useSave(done: () => void) {
 }
 
 function Brand() {
-  return <div className="adm-brand"><span aria-hidden="true">PK</span><div><strong>Psico Kass</strong><small>Administración</small></div></div>
+  return <div className="adm-brand"><span aria-hidden="true">PK</span><div><strong>{site.brand.name}</strong><small>Administración</small></div></div>
 }
 function Notice({ children }: { children: ReactNode }) {
   return children ? <p className="adm-notice" role="alert">{children}</p> : null
@@ -139,7 +140,7 @@ function Login({ onLogin }: { onLogin: (account: Account) => void }) {
       <label>Contraseña<input name="password" type="password" autoComplete="current-password" required /></label>
       <Notice>{error}</Notice>
       <button className="adm-primary" disabled={busy}>{busy ? 'Ingresando…' : 'Ingresar'}</button>
-      <Link to="/">Volver a Psico Kass</Link>
+      <Link to="/">Volver a {site.brand.name}</Link>
     </form>
   </main>
 }
@@ -455,7 +456,7 @@ export default function Admin() {
     return () => controller.abort()
   }, [onLogin])
   useEffect(() => {
-    document.title = (links.find(link => link.to === location.pathname)?.name ?? 'Acceso') + ' | Administración Psico Kass'
+    document.title = (links.find(link => link.to === location.pathname)?.name ?? 'Acceso') + ` | Administración ${site.brand.name}`
   }, [location.pathname])
   if (onLogin) return <Login onLogin={next => { justSignedIn.current = true; setAccount(next) }} />
   if (sessionError) return <main id="contenido" className="adm-login"><Notice>{sessionError}</Notice></main>

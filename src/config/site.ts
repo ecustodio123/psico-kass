@@ -28,7 +28,7 @@ export interface BrandConfiguration {
   logo?: string
 }
 
-const brand: BrandConfiguration = { name: 'Psico Kass', wordmark: 'psico kass.', studio: 'Kafka Tech' }
+const brand: BrandConfiguration = { name: 'Psicologi Kass', wordmark: 'psicologi kass.', studio: 'Kafka Tech' }
 
 const professional: ProfessionalProfile = {
   name: 'Kassandra Edith Carrera Llontop',

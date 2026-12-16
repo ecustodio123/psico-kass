@@ -1,4 +1,4 @@
-# Psico Kass
+# Psicologi Kass
 
 Demostración comercial de Kafka Tech para presentar el trabajo de Kassandra Carrera y probar una experiencia de reserva online. Incluye una portada editorial, un ejemplo interactivo del modelo ABC de la TREC y un flujo de demostración con calendario, datos de prueba y el checkout Hosted Demo de Kafka Pay.
 

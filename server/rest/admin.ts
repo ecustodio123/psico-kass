@@ -1,3 +1,4 @@
+import { site } from '../../src/config/site.ts'
 import { listMaterials, uploadMaterial } from './materials.ts'
 import type { AdminBooking, AdminService, AvailabilityException } from '../../shared/admin/types.ts'
 import { todayInZone } from '../../src/booking/availability.ts'
@@ -6,7 +7,7 @@ import { json, uuid } from '../commercial.ts'
 import { localTime, readWeeklyAvailability, validDay } from './agenda.ts'
 import { body, HttpError, isLocal, project, respond, rest, tables, type RestEnv } from './supabase.ts'
 
-const account = { name: 'Administración Psico Kass' }
+const account = { name: `Administración ${site.brand.name}` }
 const time = /^(?:[01]\d|2[0-3]):[0-5]\d$/
 const confirmedSelect = 'id,service_name,amount_minor,duration_minutes,buffer_minutes,starts_at,ends_at,payment_verified_at'
 
