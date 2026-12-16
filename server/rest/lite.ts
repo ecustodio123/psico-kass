@@ -78,8 +78,6 @@ export async function liteCheckout(request: Request, env: RestEnv, buyer: string
     query: { select: 'id,service_name,amount_minor,expires_at,status,contact_email', id: 'eq.' + id, buyer_id: 'eq.' + buyer },
   })
   if (!row) throw new HttpError('booking_not_found', 404)
-  // All methods share the original S/60 DEVS authorization.
-  if (row.amount_minor !== 6000) throw new HttpError('checkout_unavailable', 409)
   const modes = new URL(request.url).searchParams.getAll('mode')
   const requestedMode = modes[0] ?? 'card'
   const mode = requestedMode === 'card' ? '3ds' : requestedMode
