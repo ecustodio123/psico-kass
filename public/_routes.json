@@ -1,5 +1,5 @@
 {
   "version": 1,
-  "include": ["/api/commercial/*", "/api/admin/*", "/api/tasks/calendar-sync"],
+  "include": ["/api/commercial/*", "/api/admin/*"],
   "exclude": []
 }
