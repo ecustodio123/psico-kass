@@ -133,3 +133,17 @@ Cada referencia coincidió con la correlación del cargo en Culqi, un pago
 un pago por referencia y por cargo, y una cita por clave de idempotencia.
 Culqi devolvió `duplicated: false` en ambos cargos. El GET identifica ambos
 como tarjeta. La distinción 3DS proviene de la prueba manual.
+
+## Prueba manual 3DS con OTP · 17 de diciembre de 2026
+
+La prueba manual en el dominio publicado completó el desafío 3DS con el OTP
+genérico de DEVS confirmado por soporte de Culqi. El GET autenticado del cargo
+terminado en `NfKlPz` devolvió HTTP 200 y `AUT0000`. La captura íntegra de
+S/ 60.00 PEN fue a las 21:53:46 de Lima, sin devolución ni disputa.
+El GET registra una tarjeta. El paso de OTP quedó constatado en la prueba manual.
+
+La correlación de Culqi coincidió con la reserva e intento
+`a7ddb510-f886-4e62-a7ba-73568088f9b8`. Lite registró el pago como `paid`
+a las 21:53:48. Supabase mostró la cita del 18 de diciembre a las 09:00 de
+Lima como `confirmed`. Culqi devolvió `duplicated: false` y Supabase devolvió
+un pago por referencia, un pago por cargo y una cita por clave de idempotencia.
