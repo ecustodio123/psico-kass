@@ -93,3 +93,21 @@
 .adm-intervals { display: grid; gap: 7px; }
 .adm-intervals .adm-inline { align-items: center; }
 .adm-sr { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; white-space: nowrap; }
+
+.adm-fields textarea {
+  width: 100%;
+  min-height: 6rem;
+  padding: .55rem .7rem;
+  color: inherit;
+  background: var(--paper);
+  border: 1px solid var(--line-control);
+  border-radius: .55rem;
+}
+
+@media print {
+  .adm-shell:has(#complaint-print) { display: block; min-width: 0; }
+  .adm-shell:has(#complaint-print) .adm-sidebar,
+  .adm-shell:has(#complaint-print) .adm-header,
+  .adm-main:has(#complaint-print) > :not(.complaint-admin-sheet) { display: none; }
+  .complaint-admin-sheet { padding: 0; margin: 0; border: 0; box-shadow: none; }
+}

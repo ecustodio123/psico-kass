@@ -1,3 +1,4 @@
+import { adminComplaints } from './complaints.ts'
 import { site } from '../../src/config/site.ts'
 import { listMaterials, uploadMaterial } from './materials.ts'
 import type { AdminBooking, AdminService, AvailabilityException } from '../../shared/admin/types.ts'
@@ -61,6 +62,9 @@ export function adminRest(request: Request, env: RestEnv) {
     if (resource === 'logout' && method === 'POST') return auth.logout(request)
     const token = auth.tokenFrom(request)
     await authorize(token)
+    if (resource === 'reclamaciones' || resource.startsWith('reclamaciones/')) {
+      return adminComplaints(request, key, token, resource)
+    }
     if (resource === 'materiales' && (method === 'GET' || method === 'POST')) {
       const serviceKey = env.PSICO_SUPABASE_SECRET_KEY
       if (!serviceKey) throw new HttpError('unavailable', 503)

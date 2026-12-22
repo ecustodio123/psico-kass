@@ -50,11 +50,11 @@ export async function rest<T>(key: string, path: string, options: {
   return response.json()
 }
 
-export async function body(request: Request): Promise<Record<string, unknown>> {
+export async function body(request: Request, limit = maxBodyBytes): Promise<Record<string, unknown>> {
   if (request.headers.get('content-type')?.split(';')[0].trim() !== 'application/json') throw new HttpError('invalid_request', 415)
   const reader = request.body?.getReader()
   if (!reader) throw new HttpError('invalid_request')
-  const bytes = new Uint8Array(maxBodyBytes)
+  const bytes = new Uint8Array(limit)
   let size = 0
   try {
     for (;;) {

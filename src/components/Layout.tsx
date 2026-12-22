@@ -62,7 +62,17 @@ export function Footer() {
           {professional.whatsapp && <a href={professional.whatsapp}>WhatsApp</a>}
         </div></div>
       </div>
-      <div className="footer-bottom"><span>{site.demoNotice}</span><Link to="/privacidad">Privacidad</Link></div>
+      <div className="footer-bottom">
+        <span>{site.demoNotice}</span>
+        <nav className="footer-legal" aria-label="Información legal">
+          <Link to="/terminos-y-condiciones">Términos y condiciones</Link>
+          <Link to="/politica-de-devoluciones">Política de devoluciones</Link>
+          <Link to="/privacidad">Privacidad</Link>
+          <Link className="complaints-notice-link" to="/libro-de-reclamaciones">
+            <img src="/images/legal/libro-de-reclamaciones.png" alt="Libro de Reclamaciones" width={160} height={90} />
+          </Link>
+        </nav>
+      </div>
     </Container>
   </footer>
 }
@@ -70,8 +80,16 @@ export function Footer() {
 export function PageFocus() {
   const { pathname, hash, search } = useLocation()
   useEffect(() => {
-    const title = pathname === '/privacidad' ? 'Privacidad' : pathname === '/reservar/pago' ? 'Pago de demostración' :
-      pathname === '/reservar/confirmacion' ? 'Confirmación' : pathname === '/reservar' ? 'Reserva' : ''
+    const titles: Record<string, string> = {
+      '/privacidad': 'Privacidad',
+      '/terminos-y-condiciones': 'Términos y condiciones',
+      '/politica-de-devoluciones': 'Política de devoluciones',
+      '/libro-de-reclamaciones': 'Libro de Reclamaciones',
+      '/reservar/pago': 'Pago de demostración',
+      '/reservar/confirmacion': 'Confirmación',
+      '/reservar': 'Reserva',
+    }
+    const title = titles[pathname]
     document.title = title ? `${title} | ${site.brand.name}` : site.title
     let observer: MutationObserver | undefined
     function moveFocus() {

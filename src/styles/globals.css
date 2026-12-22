@@ -402,3 +402,47 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--plum); width: 
 .material-skeleton span { display: block; height: .9rem; width: 85%; background: var(--lilac-wash); border-radius: .35rem; }
 .material-skeleton span:first-child { width: 2.75rem; height: 2.75rem; }
 .material-skeleton span:last-child { width: 55%; }
+
+/* Legal pages and printable claim receipt */
+.footer-legal { display: flex; flex-wrap: wrap; align-items: center; gap: .7rem 1rem; }
+.footer-legal a { color: var(--plum); text-decoration: underline; }
+.complaints-notice-link { display: inline-flex; align-items: center; }
+.complaints-notice-link img { display: block; width: 9rem; height: auto; }
+.legal-page > h2 { margin-top: 1.75rem; }
+.legal-notice {
+  padding: .85rem 1rem;
+  margin-block: .9rem;
+  background: var(--lilac-wash);
+  border-left: 3px solid var(--plum);
+  border-radius: .3rem;
+}
+.legal-notice p { margin: 0; }
+.legal-notice p + p { margin-top: .5rem; }
+.legal-data { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 12rem),1fr)); gap: .5rem 1rem; }
+.legal-data dt { color: var(--plum); font-weight: 650; }
+.legal-data dd { margin: 0; overflow-wrap: anywhere; }
+.complaint-form { display: grid; gap: 1rem; }
+.complaint-form fieldset { min-width: 0; padding: 1rem; border-radius: var(--radius); border: 1px solid var(--line); }
+.complaint-form legend { font-weight: 700; color: var(--plum); padding-inline: .35rem; }
+.complaint-fields { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 13rem),1fr)); gap: .7rem 1rem; }
+.complaint-form label { display: grid; gap: .3rem; }
+.complaint-form fieldset > label + label { margin-top: .7rem; }
+.complaint-form input:not([type=checkbox]), .complaint-form select, .complaint-form textarea {
+  width: 100%; min-height: 2.75rem; padding: .55rem .7rem; background: var(--paper);
+  color: var(--ink); border: 1px solid var(--line-control); border-radius: .55rem;
+}
+.complaint-form .complaint-check { display: flex; gap: .5rem; align-items: flex-start; margin-top: .8rem; }
+.complaint-form .button { justify-self: start; }
+.complaint-sheet { margin-block: 1rem; }
+.complaint-sheet h3 { margin-top: 1rem; }
+.complaint-detail { grid-template-columns: minmax(0, 1fr); }
+.complaint-detail dd { white-space: pre-wrap; }
+@media print {
+  body:has(#complaint-print) { color: #000; background: #fff; }
+  body:has(#complaint-print) .site-header, body:has(#complaint-print) .site-footer,
+  body:has(#complaint-print) .skip-link, .complaint-print-hide { display: none; }
+  body:has(#complaint-print) main { padding: 0; }
+  #complaint-print { margin: 0; font-size: 11pt; }
+  #complaint-print dt, #complaint-print h2, #complaint-print h3 { color: #000; }
+  #complaint-print h3 { break-after: avoid; }
+}

@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { CalendarDays, CalendarClock, ClipboardList, CreditCard, FileText, House, LogOut, Plus, Search, ArrowRight, X } from 'lucide-react'
-import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { CalendarDays, CalendarClock, ClipboardList, CreditCard, FileText, House, LogOut, Plus, Search, ArrowRight, X, MessageSquareText } from 'lucide-react'
+import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
 import type { AdminAvailability, AdminBooking, AdminService, AvailabilityException, WeeklyInterval } from '../../shared/admin/types'
 import { materialDownloadUrl, type SupportMaterial } from '../../shared/support-material'
 import { site } from '../config/site'
+import { complaintNumber, type ComplaintRecord, type ComplaintSummary } from '../../shared/complaints'
+import { ComplaintSheet } from '../app/ComplaintSheet'
 import './admin.css'
 
 const links = [
@@ -13,6 +15,7 @@ const links = [
   { name: 'Disponibilidad', to: '/admin/disponibilidad', icon: CalendarClock },
   { name: 'Pagos', to: '/admin/pagos', icon: CreditCard },
   { name: 'Material de apoyo', to: '/admin/materiales', icon: FileText },
+  { name: 'Reclamaciones', to: '/admin/reclamaciones', icon: MessageSquareText },
 ]
 const messages: Record<string, string> = {
   authentication_required: 'Tu sesión terminó. Ingresa de nuevo.',
@@ -426,6 +429,65 @@ function Materials() {
   </>
 }
 
+function ComplaintsList() {
+  const { value, error } = useData<ComplaintSummary[]>('reclamaciones')
+  return <>
+    <h1>Reclamaciones</h1>
+    {value ? <div className="adm-card adm-table">
+      {value.length ? <table><thead><tr><th>Hoja</th><th>Fecha</th><th>Tipo</th><th>Estado</th><th>Acción</th></tr></thead>
+        <tbody>{value.map(row => <tr key={row.id}>
+          <td>{complaintNumber(row)}</td><td>{date(row.created_at)}</td><td>{row.kind === 'reclamo' ? 'Reclamo' : 'Queja'}</td>
+          <td>{row.status === 'pendiente' ? 'Pendiente' : 'Atendido'}</td>
+          <td><Link className="text-link" to={'/admin/reclamaciones/' + row.id}>Ver detalle<span className="sr-only"> {complaintNumber(row)}</span></Link></td>
+        </tr>)}</tbody></table> : <p className="adm-empty">Aún no hay reclamaciones registradas.</p>}
+    </div> : <ReadState error={error} />}
+  </>
+}
+
+function ComplaintDetail() {
+  const { id } = useParams()
+  const path = 'reclamaciones/' + encodeURIComponent(id ?? '')
+  const { value, error, refresh } = useData<ComplaintRecord>(path)
+  const [saved, setSaved] = useState(false)
+  const { save, busy, message } = useSave(() => {
+    setSaved(true)
+    refresh()
+  })
+  return <>
+    <div className="adm-row complaint-print-hide">
+      <h1>Reclamaciones</h1>
+      <Link className="text-link" to="/admin/reclamaciones">Volver al listado</Link>
+    </div>
+    {value ? <>
+      <div className="adm-card adm-section complaint-admin-sheet">
+        <ComplaintSheet receipt={value} admin={value} />
+        <div className="complaint-print-hide"><button type="button" onClick={() => window.print()}>Imprimir o guardar como PDF</button></div>
+      </div>
+      <form className="adm-card adm-section complaint-print-hide" onSubmit={event => {
+        event.preventDefault()
+        setSaved(false)
+        const input = formValues(event)
+        void save(path, 'PATCH', { status: input.status, response: input.response, communicated_on: input.communicated_on || null })
+      }}>
+        <h2>Respuesta y acciones realizadas</h2>
+        <p className="adm-caption">Comunica la respuesta por el medio indicado en la hoja y registra la fecha antes de marcarla como atendida.</p>
+        <div className="adm-fields">
+          <label>Estado<select name="status" defaultValue={value.status}>
+            <option value="pendiente">Pendiente</option><option value="atendido">Atendido</option>
+          </select></label>
+          <label>Fecha de comunicación de la respuesta<input type="date" name="communicated_on"
+            defaultValue={value.communicated_on ?? ''} /></label>
+          <label>Respuesta o acciones realizadas<textarea name="response" maxLength={4000} rows={5}
+            defaultValue={value.response} /></label>
+        </div>
+        <Notice>{message}</Notice>
+        {saved && <p role="status">Cambios guardados.</p>}
+        <button className="adm-primary" type="submit" disabled={busy}>Guardar atención</button>
+      </form>
+    </> : <ReadState error={error} />}
+  </>
+}
+
 export default function Admin() {
   const [account, setAccount] = useState<Account | null>()
   const [sessionError, setSessionError] = useState('')
@@ -456,7 +518,7 @@ export default function Admin() {
     return () => controller.abort()
   }, [onLogin])
   useEffect(() => {
-    document.title = (links.find(link => link.to === location.pathname)?.name ?? 'Acceso') + ` | Administración ${site.brand.name}`
+    document.title = (links.find(link => link.to === location.pathname)?.name ?? (location.pathname.startsWith('/admin/reclamaciones/') ? 'Reclamaciones' : 'Acceso')) + ` | Administración ${site.brand.name}`
   }, [location.pathname])
   if (onLogin) return <Login onLogin={next => { justSignedIn.current = true; setAccount(next) }} />
   if (sessionError) return <main id="contenido" className="adm-login"><Notice>{sessionError}</Notice></main>
@@ -477,6 +539,8 @@ export default function Admin() {
         <Route path="citas" element={<Bookings />} />
         <Route path="servicios" element={<Services />} />
         <Route path="disponibilidad" element={<Availability />} />
+        <Route path="reclamaciones" element={<ComplaintsList />} />
+        <Route path="reclamaciones/:id" element={<ComplaintDetail />} />
         <Route path="materiales" element={<Materials />} />
         <Route path="pagos" element={<Bookings key="payments" payments />} />
         <Route path="*" element={<Navigate to="/admin" replace />} />

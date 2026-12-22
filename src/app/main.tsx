@@ -8,6 +8,9 @@ import { Container, LoadingState } from '../components/ui'
 
 const Booking = lazy(() => import('../booking/Booking'))
 const Privacy = lazy(() => import('./Privacy'))
+const Terms = lazy(() => import('./Legal').then(module => ({ default: module.Terms })))
+const RefundPolicy = lazy(() => import('./Legal').then(module => ({ default: module.RefundPolicy })))
+const Complaints = lazy(() => import('./Complaints'))
 const Admin = lazy(() => import('../admin/Admin'))
 
 const loading = <main id="contenido" className="section"><Container><LoadingState>Cargando página…</LoadingState></Container></main>
@@ -25,6 +28,9 @@ createRoot(document.getElementById('root')!).render(
         <Route element={<PublicLayout />}>
           <Route index element={<Home />} />
           <Route path="/reservar/*" element={<Booking />} />
+          <Route path="/terminos-y-condiciones" element={<Terms />} />
+          <Route path="/politica-de-devoluciones" element={<RefundPolicy />} />
+          <Route path="/libro-de-reclamaciones" element={<Complaints />} />
           <Route path="/privacidad" element={<Privacy />} />
           <Route path="*" element={<main id="contenido" className="section"><Container><h1>Página no encontrada</h1><Link to="/" className="text-link">Volver al inicio</Link></Container></main>} />
         </Route>
