@@ -32,9 +32,10 @@ function interval(value: { opens?: unknown; closes?: unknown }) {
   return { opens, closes }
 }
 type ConfirmedRow = Omit<AdminBooking, 'reference' | 'code' | 'method' | 'environment' | 'payment_at'> & { payment_verified_at: string }
-function booking({ payment_verified_at, ...row }: ConfirmedRow, method: AdminBooking['method'] = null): AdminBooking {
+function booking({ payment_verified_at, ...row }: ConfirmedRow, method: AdminBooking['method'] = null,
+  environment: AdminBooking['environment'] = null): AdminBooking {
   return { ...row, reference: row.id, code: row.id.slice(0, 8).toUpperCase(),
-    method, environment: 'DEVS', payment_at: payment_verified_at }
+    method, environment, payment_at: payment_verified_at }
 }
 
 export function adminRest(request: Request, env: RestEnv) {
@@ -47,7 +48,9 @@ export function adminRest(request: Request, env: RestEnv) {
     const auth = adminAuth(project + '/auth/v1', key, isLocal(request))
     async function authorize(token: string) {
       if (!token || token.length > 3500 || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(token)) throw new HttpError('authentication_required', 401)
-      const rows = await rest<{ user_id: string }[]>(key, tables.admins, { token, query: { select: 'user_id', limit: '1' } })
+      const rows = await rest<{ user_id: string }[]>(key, tables.admins, { token, query: {
+        select: 'user_id', limit: '1',
+      } })
       if (!rows.length) throw new HttpError('admin_required', 403)
     }
     if (resource === 'login' && method === 'POST') {
@@ -81,9 +84,9 @@ export function adminRest(request: Request, env: RestEnv) {
         const payments: AdminBooking[] = []
         for (let offset = 0; offset < rows.length; offset += 100) {
           const batch = rows.slice(offset, offset + 100)
-          const evidence = await rest<{ id: string; reference: string; amount_minor: number; method: 'card' | 'yape' }[]>(
+          const evidence = await rest<{ id: string; reference: string; amount_minor: number; method: 'card' | 'yape'; environment: 'live' | 'test' }[]>(
             serviceKey, 'kafka_pay_lite_payments', { query: {
-              select: 'id,reference,amount_minor,method', id: `in.(${batch.map(row => row.id).join(',')})`,
+              select: 'id,reference,amount_minor,method,environment', id: `in.(${batch.map(row => row.id).join(',')})`,
               status: 'eq.paid', currency: 'eq.PEN',
             } },
           )
@@ -91,7 +94,8 @@ export function adminRest(request: Request, env: RestEnv) {
           for (const row of batch) {
             const payment = byId.get(row.id)
             if (payment?.reference === row.id && payment.amount_minor === row.amount_minor) {
-              payments.push(booking(row, payment.method))
+              const environment = payment.environment === 'live' ? 'LIVE' : 'DEVS'
+              payments.push(booking(row, payment.method, environment))
             }
           }
         }

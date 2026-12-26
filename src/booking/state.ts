@@ -13,10 +13,10 @@ export function createDraft(): BookingDraft {
 
 export function validateContact(contact: Contact) {
   const errors: Partial<Record<keyof Contact, string>> = {}
-  if (contact.name.trim().split(/\s+/).filter(Boolean).length < 2) errors.name = 'Escribe un nombre y un apellido de prueba.'
+  if (contact.name.trim().split(/\s+/).filter(Boolean).length < 2) errors.name = 'Escribe un nombre y un apellido.'
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact.email.trim())) errors.email = 'Escribe un correo ficticio con un formato válido.'
   const phone = contact.phone.trim()
-  if (!/^\+?[\d\s()-]+$/.test(phone) || !/^\d{7,15}$/.test(phone.replace(/\D/g, ''))) errors.phone = 'Escribe un número de prueba de 7 a 15 dígitos.'
+  if (!/^\+?[\d\s()-]+$/.test(phone) || !/^\d{7,15}$/.test(phone.replace(/\D/g, ''))) errors.phone = 'Escribe un número de 7 a 15 dígitos.'
   if (!contact.audience) errors.audience = 'Selecciona para quién realizas la reserva.'
   if (!contact.accepted) errors.accepted = 'Acepta el uso de datos ficticios para continuar.'
   return errors

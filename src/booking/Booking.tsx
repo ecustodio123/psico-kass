@@ -63,7 +63,9 @@ function FormField({ field, label, type = 'text', contact, error, onUpdate }: {
   </div>
 }
 
-function ContactForm({ contact, onUpdate, onContinue, onBack, busy }: { contact: Contact; busy: boolean; onUpdate: (values: Partial<Contact>) => void; onContinue: () => void; onBack: () => void }) {
+function ContactForm({ contact, onUpdate, onContinue, onBack, busy, live }: {
+  contact: Contact; busy: boolean; onUpdate: (values: Partial<Contact>) => void; onContinue: () => void; onBack: () => void; live: boolean
+}) {
   const [attempted, setAttempted] = useState(false)
   const errors = attempted ? validateContact(contact) : {}
 
@@ -79,7 +81,7 @@ function ContactForm({ contact, onUpdate, onContinue, onBack, busy }: { contact:
 
   return <Card className="booking-contact"><form noValidate onSubmit={submit} autoComplete="off">
     <h2>Datos de la persona adulta</h2>
-    <p className="booking-help">Usa datos de prueba. La reserva temporal guarda los datos de contacto de forma privada.</p>
+    <p className="booking-help">{!live && 'Usa datos de prueba. '}La reserva temporal guarda los datos de contacto de forma privada.</p>
     <div className="fields">
       <FormField field="name" label="Nombre completo" contact={contact} error={errors.name} onUpdate={onUpdate} />
       <FormField field="email" type="email" label="Correo electrónico" contact={contact} error={errors.email} onUpdate={onUpdate} />
@@ -88,10 +90,11 @@ function ContactForm({ contact, onUpdate, onContinue, onBack, busy }: { contact:
     <fieldset className="choice-group"><legend>¿Para quién reservas?</legend>
       <label><input id="audience" type="radio" name="audience" value="adult" checked={contact.audience === 'adult'} aria-describedby={errors.audience ? 'audience-error' : undefined} onChange={() => onUpdate({ audience: 'adult' })} />Reservo para mí y soy mayor de edad.</label>
       <label><input type="radio" name="audience" value="guardian" checked={contact.audience === 'guardian'} aria-describedby={errors.audience ? 'audience-error' : undefined} onChange={() => onUpdate({ audience: 'guardian' })} />Soy padre, madre o tutor y solicito una cita para un adolescente.</label>
-      {contact.audience === 'guardian' && <p className="muted">Completa únicamente los datos ficticios de la persona adulta responsable.</p>}
+      {contact.audience === 'guardian' && <p className="muted">Completa {live ? 'los datos' : 'únicamente los datos ficticios'} de la persona adulta responsable.</p>}
       {errors.audience && <span id="audience-error" className="field-error">{errors.audience}</span>}
     </fieldset>
-    <label className="consent"><input id="accepted" type="checkbox" checked={contact.accepted} aria-describedby={errors.accepted ? 'accepted-error' : undefined} onChange={event => onUpdate({ accepted: event.target.checked })} />Acepto continuar con datos ficticios.</label>
+    <label className="consent"><input id="accepted" type="checkbox" checked={contact.accepted} aria-describedby={errors.accepted ? 'accepted-error' : undefined} onChange={event => onUpdate({ accepted: event.target.checked })} />
+      {live ? 'Acepto usar estos datos para gestionar la reserva.' : 'Acepto continuar con datos ficticios.'}</label>
     {errors.accepted && <span id="accepted-error" className="field-error">{errors.accepted}</span>}
     <div className="form-actions"><Button variant="quiet" disabled={busy} onClick={onBack}><ArrowLeft size={17} aria-hidden="true" />Volver</Button><Button type="submit" disabled={busy}>{busy ? 'Reservando horario…' : 'Revisar y continuar'} <ArrowRight size={17} aria-hidden="true" /></Button></div>
   </form></Card>
@@ -123,7 +126,7 @@ function Checkout({ booking, remaining, recovered, onBack }: {
     <div className="booking-payment">
       <HoldStatus booking={booking} remaining={remaining} recovered={recovered} />
       {booking.status === 'held' && (remaining > 0 || booking.financialBlocked) &&
-        <DevsCheckout id={booking.id} key={booking.id} locked={booking.financialBlocked} />}
+        <DevsCheckout id={booking.id} key={booking.id} locked={booking.financialBlocked} environment={booking.checkoutEnvironment} />}
       <div className="form-actions"><Button variant="quiet" onClick={onBack}><ArrowLeft size={16} aria-hidden="true" />Volver</Button></div>
     </div>
     <Summary booking={booking} />
@@ -141,6 +144,7 @@ export default function Booking() {
   const [cancel, setCancel] = useState(false)
   const [restored, setRestored] = useState(false)
   const { catalog, booking, loading, recovered } = agenda
+  const live = (booking?.checkoutEnvironment ?? catalog?.checkoutEnvironment) === 'live'
   const navigate = useNavigate()
   const payment = location.pathname === roots.payment
   const confirmationLink = booking ? `${roots.confirmation}?reserva=${booking.id}` : roots.confirmation
@@ -224,7 +228,7 @@ export default function Booking() {
     </div>
   } else if (contact) {
     view = <div className="booking-grid">
-      <ContactForm contact={contactDraft} busy={agenda.busy} onUpdate={values => setContactDraft(current => ({ ...current, ...values }))}
+      <ContactForm contact={contactDraft} busy={agenda.busy} live={live} onUpdate={values => setContactDraft(current => ({ ...current, ...values }))}
         onContinue={() => void goToReview()} onBack={() => navigate(roots.selection)} />
       <Summary service={service} professional={professional} day={selection.date} time={selection.time} />
     </div>
@@ -269,7 +273,8 @@ export default function Booking() {
 
   return <main id="contenido" className="booking-page"><Container>
     <div className="booking-heading"><h1>{titles[step]}</h1>
-      <p className="booking-disclaimer"><Info size={16} aria-hidden="true" />Entorno de prueba. Usa datos ficticios y medios de prueba de Culqi.</p></div>
+      <p className="booking-disclaimer"><Info size={16} aria-hidden="true" />
+        {live ? 'Pagos con tarjeta o Yape procesados por Culqi.' : 'Entorno de prueba. Usa datos ficticios y medios de prueba de Culqi.'}</p></div>
     {catalog && <BookingStepper step={step} />}
     {agenda.error && <ErrorState>{agenda.error}</ErrorState>}
     {view}
@@ -278,7 +283,7 @@ export default function Booking() {
     {cancel && <Dialog title={booking?.status === 'held' ? '¿Cancelar la reserva temporal?' : '¿Cancelar la selección?'} onClose={() => {
       if (!agenda.busy) setCancel(false)
     }}>
-      <p>{booking?.status === 'held' ? 'El horario quedará libre y se limpiará el formulario.' : 'Se eliminarán tu selección y los datos ficticios que hayas escrito.'}</p>
+      <p>{booking?.status === 'held' ? 'El horario quedará libre y se limpiará el formulario.' : 'Se eliminarán tu selección y los datos que hayas escrito.'}</p>
       {agenda.error && <ErrorState>{agenda.error}</ErrorState>}
       <div className="form-actions"><Button variant="outline" disabled={agenda.busy} onClick={() => setCancel(false)}>Seguir reservando</Button>
         <Button disabled={agenda.busy} onClick={() => void cancelBooking()}>Cancelar reserva</Button></div>

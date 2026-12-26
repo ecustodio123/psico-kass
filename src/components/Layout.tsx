@@ -63,7 +63,7 @@ export function Footer() {
         </div></div>
       </div>
       <div className="footer-bottom">
-        <span>{site.demoNotice}</span>
+        <span>Pagos en línea procesados por Culqi.</span>
         <nav className="footer-legal" aria-label="Información legal">
           <Link to="/terminos-y-condiciones">Términos y condiciones</Link>
           <Link to="/politica-de-devoluciones">Política de devoluciones</Link>

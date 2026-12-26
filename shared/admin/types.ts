@@ -19,7 +19,7 @@ export interface AdminBooking {
   starts_at: string
   ends_at: string
   method: string | null
-  environment: 'MOCK' | 'DEVS' | null
+  environment: 'MOCK' | 'DEVS' | 'LIVE' | null
   payment_at: string | null
 }
 

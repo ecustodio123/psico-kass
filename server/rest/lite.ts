@@ -21,19 +21,28 @@ function checkoutOrigin(request: Request, env: RestEnv) {
   return configured === origin && (isLocal(request) || origin === 'https://psico-kass.pages.dev') ? origin : null
 }
 
-function checkout(request: Request, env: RestEnv, load: () => Promise<LiteAuthorizedOrder | null>, buyer?: { id: string; pending: boolean }) {
+export function checkoutEnvironment(env: RestEnv) {
+  if (env.CULQI_ENVIRONMENT === 'live') return 'live'
+  if (env.CULQI_ENVIRONMENT === undefined || env.CULQI_ENVIRONMENT === 'test') return 'test'
+  throw new HttpError('checkout_unavailable', 503)
+}
+
+function checkout(request: Request, env: RestEnv, load: () => Promise<LiteAuthorizedOrder | null>,
+  buyer?: { id: string; pending: boolean }) {
   const key = env.PSICO_SUPABASE_SECRET_KEY
   const origin = checkoutOrigin(request, env)
+  const environment = checkoutEnvironment(env)
   if (!origin || !key || !env.CULQI_PUBLIC_KEY || !env.CULQI_SECRET_KEY) {
     throw new HttpError('checkout_unavailable', 503)
   }
-  const payments = createSupabasePayments({ url: project, secretKey: key })
+  const payments = createSupabasePayments({ url: project, secretKey: key, environment })
   const handler = createLitePaymentHandler({
-    origin, publicKey: env.CULQI_PUBLIC_KEY, secretKey: env.CULQI_SECRET_KEY, loadOrder: load,
+    environment, origin, publicKey: env.CULQI_PUBLIC_KEY, secretKey: env.CULQI_SECRET_KEY, loadOrder: load,
+    ...(environment === 'live' && env.PSICO_LIVE_CARD_CHARGES === 'enabled' ? { liveYape: true } : {}),
     payments: buyer ? {
       ...payments,
       claim3DS: (id, reviewedAt) => buyer.pending ? payments.claim3DS(id, reviewedAt) : Promise.resolve(null),
-      async reserve(id, order, method) {
+      async reserve(id, order, method, commercialYape) {
         if (buyer.pending) throw new Error('hold_unavailable')
         // Acquire the commercial allocation before Lite can dispatch a charge.
         const changed = await rest<{ id: string }[]>(key, tables.bookings, {
@@ -42,7 +51,7 @@ function checkout(request: Request, env: RestEnv, load: () => Promise<LiteAuthor
             expires_at: 'gt.' + new Date().toISOString() },
         })
         if (!changed.length) throw new Error('hold_unavailable')
-        return payments.reserve(id, order, method)
+        return payments.reserve(id, order, method, commercialYape)
       },
     } : payments,
   })
@@ -53,7 +62,7 @@ export async function syncLitePayment(request: Request, env: RestEnv, row: Order
   if (row.status !== 'payment_pending' || !checkoutOrigin(request, env)) return row.status
   const lite = checkout(request, env, async () => null)
   const evidence = await lite.getConfirmedPayment(orderFor(row))
-  if (evidence?.attemptId === row.id && (evidence.method === 'card' || evidence.method === 'yape')) {
+  if (evidence?.attemptId === row.id) {
     const confirmed = await rest<boolean>(lite.key, 'rpc/psico_rest_confirm_lite', {
       method: 'POST', body: { p_booking: row.id, p_charge: evidence.chargeId },
     })
@@ -84,6 +93,12 @@ export async function liteCheckout(request: Request, env: RestEnv, buyer: string
   if (modes.length > 1 || (mode !== 'yape' && mode !== '3ds')) {
     throw new HttpError('invalid_payment_mode')
   }
+  const live = checkoutEnvironment(env) === 'live'
+  const dispatchClosed = live ? env.PSICO_LIVE_CARD_CHARGES !== 'enabled' : !isLocal(request)
+  if (dispatchClosed && request.method === 'POST') throw new HttpError('checkout_unavailable', 503)
+  if (live && dispatchClosed && mode === 'yape' && row.status === 'held') {
+    return json({ domain: 'culqi_live', order: orderFor(row), state: 'unavailable' })
+  }
   const order: LiteAuthorizedOrder = { ...orderFor(row), attemptId: row.id, expiresAt: Date.parse(row.expires_at),
     email: row.contact_email, mode }
   const pending = row.status === 'payment_pending'
@@ -96,9 +111,9 @@ export async function liteCheckout(request: Request, env: RestEnv, buyer: string
   const lite = checkout(request, env, async () =>
     ['held','payment_pending','confirmed'].includes(row.status) ? order : null, { id: buyer, pending })
   const response = await lite.handle(request)
-  if (request.method === 'GET' && pending && response.ok) {
+  if (request.method === 'GET' && (pending || dispatchClosed) && response.ok) {
     const state = await response.clone().json()
-    if (state.state === 'ready') return json({ domain: state.domain, order: state.order, state: 'unknown' })
+    if (state.state === 'ready') return json({ domain: state.domain, order: state.order, state: pending ? 'unknown' : 'unavailable' })
   }
   if (request.method === 'POST' && response.ok) {
     await syncLitePayment(request, env, { ...row, status: 'payment_pending' })

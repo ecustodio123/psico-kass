@@ -41,13 +41,13 @@ export function useCommercialBooking(requestedId: string | null) {
     setError('')
     if (!bootRequest.current || bootRequest.current.id !== requestedId) {
       const task = (async () => {
-        const { role } = await startSession()
+        const { role, checkoutEnvironment } = await startSession()
         const selection = requestedId ? commercial.booking(encodeURIComponent(requestedId)).catch(error => {
           if (error instanceof CommercialError && ['booking_not_found', 'invalid_request'].includes(error.code)) return null
           throw error
         }) : commercial.latest()
         const [services, professionals, latest] = await Promise.all([commercial.services(), commercial.professionals(), selection])
-        return { catalog: { services, professionals }, latest, role }
+        return { catalog: { services, professionals, checkoutEnvironment }, latest, role }
       })()
       bootRequest.current = { id: requestedId, task }
     }

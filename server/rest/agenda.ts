@@ -8,7 +8,7 @@ import type { Contact } from '../../src/booking/types.ts'
 import { json, uuid } from '../commercial.ts'
 import { body, HttpError, isLocal, respond, rest, tables, type RestEnv } from './supabase.ts'
 
-import { liteCheckout, syncLitePayment } from './lite.ts'
+import { checkoutEnvironment, liteCheckout, syncLitePayment } from './lite.ts'
 
 export const professional = { id: 'aaff4c17-7aa1-455e-81e5-cd4df1b016ac', name: 'Kassandra Carrera', timezone: 'America/Lima' }
 const datePattern = /^\d{4}-\d{2}-\d{2}$/
@@ -136,6 +136,7 @@ async function availability(key: string, service: CommercialService) {
 
 export function commercialRest(request: Request, env: RestEnv) {
   return respond(request, async () => {
+    const bookingResponse = (row: BookingRow) => json({ ...bookingView(row), checkoutEnvironment: checkoutEnvironment(env) })
     const key = env.PSICO_SUPABASE_SECRET_KEY
     if (!key) throw new HttpError('unavailable', 503)
     const url = new URL(request.url)
@@ -146,7 +147,7 @@ export function commercialRest(request: Request, env: RestEnv) {
     if (method === 'GET' && material) return downloadMaterial(key, material[1])
     const buyer = owner(request)
     if (method === 'POST' && path === '/guest') {
-      return json({ role: 'buyer' }, 200, buyer.id ? {} : { 'Set-Cookie': buyer.cookie() })
+      return json({ role: 'buyer', checkoutEnvironment: checkoutEnvironment(env) }, 200, buyer.id ? {} : { 'Set-Cookie': buyer.cookie() })
     }
     if (method === 'GET' && path === '/professionals') return json([professional])
     if (method === 'GET' && path === '/services') {
@@ -177,13 +178,13 @@ export function commercialRest(request: Request, env: RestEnv) {
         method: 'POST', body: { p_buyer: buyer.id, p_key: idempotencyKey, ...input },
       })
       const [row] = await rest<BookingRow[]>(key, tables.bookings, { query: { ...query, id: 'eq.' + id } })
-      return json(bookingView(row))
+      return bookingResponse(row)
     }
     if (method === 'GET' && path === '/bookings') {
       const [row] = await rest<BookingRow[]>(key, tables.bookings, {
         query: { ...query, order: 'created_at.desc', limit: '1' },
       })
-      return json(row ? bookingView({ ...row, status: await syncLitePayment(request, env, row) }) : null)
+      return row ? bookingResponse({ ...row, status: await syncLitePayment(request, env, row) }) : json(null)
     }
     if (!route || !uuid.test(route[1])) throw new HttpError('not_found', 404)
     const [, id, cancel] = route
@@ -194,11 +195,11 @@ export function commercialRest(request: Request, env: RestEnv) {
         body: { status: 'cancelled' }, representation: true,
       })
       if (!row) throw new HttpError('booking_not_cancellable', 409)
-      return json(bookingView(row))
+      return bookingResponse(row)
     }
     if (method === 'GET' && !cancel) {
       const [row] = await rest<BookingRow[]>(key, tables.bookings, { query: byId })
-      if (row) return json(bookingView({ ...row, status: await syncLitePayment(request, env, row) }))
+      if (row) return bookingResponse({ ...row, status: await syncLitePayment(request, env, row) })
     }
     throw new HttpError('booking_not_found', 404)
   })

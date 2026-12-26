@@ -18,6 +18,7 @@ export interface Professional {
 export interface Catalog {
   services: CommercialService[]
   professionals: Professional[]
+  checkoutEnvironment?: 'test' | 'live'
 }
 
 export interface Availability {
@@ -45,6 +46,7 @@ export interface CommercialBooking {
   version: number
   status: 'held' | 'expired' | 'cancelled' | 'confirmed' | 'paid_pending_resolution' | 'refunded'
   financialBlocked: boolean
+  checkoutEnvironment?: 'test' | 'live'
   confirmationReference: string | null
   refundStatus: string | null
   serverNow: string
